@@ -114,6 +114,7 @@ end
 
 local function customers()
   local args = switches(Settings.CUSTOMERS, {}, 0)
+  switches(Settings.GUILD, args, 100)
   args.watch = {
     type = "multiselect", order = args.readChannels.order + 0.5, name = L["Watch in"], width = "full",
     desc = L["Requests are read only where the switch is on. Your pick is kept by name, so it holds in every city."],

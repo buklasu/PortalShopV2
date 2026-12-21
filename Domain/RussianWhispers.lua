@@ -76,6 +76,8 @@ Russian.WHISPERS = {
     "Конечно! {goods} за {supplyTotal}. Трейдни меня, и я сразу положу.",
     "{goods} за {supplyTotal}, просто трейдни меня, и я положу.",
   },
+  together = { "{goods} {supplyTotal} + портал: {city} {portalLeft} = всего {grandTotal}. Кидай трейд, всё сразу." },
+  shortTogether = { "Вы положили {paid}. Вместе с порталом {grandTotal}, добавьте ещё {missing}." },
   supplyAdded = { "Добавлю ещё {goods} за {supplyTotal}. Всё будет в том же трейде." },
   supplyOffer = { "Привет! Есть {goods} за {supplyTotal}. Трейдни меня, и я сразу "
     .. "положу." },

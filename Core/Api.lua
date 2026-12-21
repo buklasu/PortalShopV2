@@ -347,6 +347,10 @@ function ns.SendChannel(text, channel)
   return pcall(send, text, "CHANNEL", nil, channel)
 end
 
+function ns.SendGuild(text)
+  return pcall(send, text, "GUILD")
+end
+
 function ns.Yell(text)
   return pcall(send, text, "YELL")
 end
@@ -372,6 +376,7 @@ end
 local inviteUnit = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
 local uninviteUnit = (C_PartyInfo and C_PartyInfo.UninviteUnit) or UninviteUnit
 local convertToRaid = (C_PartyInfo and C_PartyInfo.ConvertToRaid) or ConvertToRaid
+local convertToParty = (C_PartyInfo and C_PartyInfo.ConvertToParty) or ConvertToParty
 
 function ns.Invite(name)
   pcall(inviteUnit, name)
@@ -379,6 +384,10 @@ end
 
 function ns.Uninvite(name)
   pcall(uninviteUnit, name)
+end
+
+function ns.MakeParty()
+  if convertToParty then pcall(convertToParty) end
 end
 
 function ns.MakeRaid()

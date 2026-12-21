@@ -12,6 +12,7 @@ local HELP = {
   L["/pshop2 price 40 - price in silver (also 1g 20s)"],
   L["/pshop2 key F5, /pshop2 key none - key for the portal button"],
   L["/pshop2 block Name, /pshop2 unblock Name"],
+  L["/pshop2 sorry, sorry Name, sorry skip - apologies for a mistaken block"],
   L["/pshop2 earnings - what you made each day"],
   L["/pshop2 stats - earnings in chat"],
   L["/pshop2 minimap - show or hide the minimap button"],
@@ -20,6 +21,9 @@ local HELP = {
   L["/pshop2 setup - the first steps again: price, key, food and water, pickups"],
   L["/pshop2 receipt - the receipt of your last shift"],
   L["/pshop2 new - what is new in this version"],
+  L["/pshop2 keep 5, /pshop2 keep food 2 - pieces you keep for yourself, never sold"],
+  L["/pshop2 talk - show or hide the Conversations panel"],
+  L["/pshop2 test, test on, test off, test add Name, test remove Name - tester mode"],
 }
 
 local function printHelp()
@@ -67,8 +71,22 @@ end
 
 local function unblock(name)
   if name == "" then return printHelp() end
-  ns.Group:Unblock(name)
+  ns.Freeload.Pardon(name)
   ns.Print(string.format(L["%s is no longer blocked."], name))
+end
+
+local function keep(rest)
+  local profile = ns.db.profile
+  local kind, count = string.match(string.lower(rest), "^(%a*)%s*(%d*)$")
+  if kind == "" and count == "" then
+    ns.Print(string.format(L["You keep %d water and %d food for yourself."], profile.keepWater or 0, profile.keepFood or 0))
+    return
+  end
+  count = tonumber(count)
+  if not count then return printHelp() end
+  if kind == "food" then profile.keepFood = count else profile.keepWater = count end
+  ns.Print(string.format(L["You keep %d water and %d food for yourself."], profile.keepWater or 0, profile.keepFood or 0))
+  ns.Changed()
 end
 
 local function reset(rest)
@@ -87,6 +105,7 @@ local COMMANDS = {
   key = setKey,
   block = block,
   unblock = unblock,
+  sorry = function(rest) ns.Freeload.Letter(rest) end,
   stats = printStats,
   earnings = function() ns.Earnings:Toggle() end,
   minimap = function() ns.Broker:ToggleIcon() end,
@@ -96,6 +115,16 @@ local COMMANDS = {
   receipt = function() ns.Receipt:ShowLatest() end,
   new = function() ns.WhatsNew:Show() end,
   demo = function() ns.Demo:Toggle() end,
+  keep = keep,
+  talk = function() ns.TalkPanel:Toggle() end,
+  test = function(rest)
+    local word, name = string.match(rest, "^(%S*)%s*(.-)$")
+    word = string.lower(word or "")
+    if word == "on" or word == "off" then ns.Test.SetOn(word == "on")
+    elseif word == "add" and name ~= "" then ns.Test.Set(name, true) ns.Print(string.format(L["%s is a tester."], name))
+    elseif word == "remove" and name ~= "" then ns.Test.Set(name, false) ns.Print(string.format(L["%s is no longer a tester."], name))
+    else ns.TestPanel:Toggle() end
+  end,
 }
 
 function Commands:Run(input)

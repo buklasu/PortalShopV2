@@ -65,6 +65,7 @@ Domain\Conjured.lua
 Domain\Money.lua
 Domain\Templates.lua
 Domain\Russian.lua
+Domain\Polish.lua
 Domain\RussianWhispers.lua
 Domain\Parser.lua
 Domain\Intent.lua
@@ -74,6 +75,9 @@ Domain\Version.lua
 Domain\Changelog.lua
 
 Features\Log.lua
+Features\Talk.lua
+Features\Test.lua
+Features\Free.lua
 Features\Portals.lua
 Features\Session.lua
 Features\Customers.lua
@@ -96,15 +100,21 @@ Features\Inbox.lua
 Features\Trade.lua
 Features\Dispense.lua
 Features\WalkUp.lua
+Features\SteamDeck.lua
+Features\FriendSupply.lua
 Features\Conjure.lua
 Features\Ads.lua
 Features\Demo.lua
+Features\Trace.lua
 
 UI\Theme.lua
 UI\Widgets.lua
 UI\Secure.lua
 UI\CastButton.lua
+UI\TradeBox.lua
 UI\MainWindow.lua
+UI\TalkPanel.lua
+UI\TestPanel.lua
 UI\Hub.lua
 UI\Settings.lua
 UI\Options\Kit.lua

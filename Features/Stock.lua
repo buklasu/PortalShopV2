@@ -12,8 +12,21 @@ local function known(entry)
   return ns.SpellKnown(entry.spell)
 end
 
+-- Pieces you keep for yourself: of the best rank you can use, never sold and
+-- not counted as stock.
+function Stock.Reserve(entry)
+  if not entry then return 0 end
+  local profile = ns.db.profile
+  local keep = tonumber(entry.kind == "water" and profile.keepWater or profile.keepFood) or 0
+  if keep <= 0 then return 0 end
+  local mine = ns.Conjured.Best(entry.kind, ns.UnitLevel("player"), held)
+  if not mine or mine.item ~= entry.item then return 0 end
+  return keep
+end
+
 function Stock.Count(entry)
-  return entry and ns.ItemCount(entry.item) or 0
+  if not entry then return 0 end
+  return math.max(0, ns.ItemCount(entry.item) - Stock.Reserve(entry))
 end
 
 function Stock.Name(entry)

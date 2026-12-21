@@ -9,7 +9,8 @@ local function set(list)
   return out
 end
 
-local PORTAL = set({ "port", "ports", "portal", "portals", "porting", "teleport", "tele", "tp" })
+local PORTAL = set({ "port", "ports", "portal", "portals", "porting", "teleport", "tele", "tp", "portalu", "portale",
+  "portalik", "teleportu", "teleporta", "przerzut", "przerzuc", "przerzucisz", "teleportuj" })
 local PORTAL_TYPO = set({ "prot", "prots", "potr", "poart", "prt", "portt", "poort", "pport", "portl", "portla",
   "protal", "protals", "potal", "portel", "portale", "portin", "portn" })
 local MAGE = set({ "mage", "mages" })
@@ -74,9 +75,12 @@ local CORRECT = set({ "instead", "actually", "sorry", "nvm", "rather", "change",
 local NO_GUESS = set({ "under", "storm", "silver", "thunder" })
 local WATER = set({ "water", "waters", "watter", "watters", "wather", "watr", "wtr", "wate", "wter", "warer", "wattr",
   "watta", "waterr", "wateer", "wtaer", "watre", "woter", "wotah", "agua", "drink", "drinks", "drinkies", "dring", "drnk",
-  "mana", "manna", "h2o" })
+  "mana", "manna", "h2o", "woda", "wody", "wode", "wodka", "wodki", "wodke", "wodyy", "picie", "picia", "pic",
+  "napoj", "napoje", "napojow", "popic", "mane" })
 local FOOD = set({ "food", "foods", "foood", "fooood", "fod", "fud", "foodz", "bread", "breads", "bred", "muffin",
-  "muffins", "cinnamon", "cinammon", "cinamon", "sourdough", "pumpernickel", "rye" })
+  "muffins", "cinnamon", "cinammon", "cinamon", "sourdough", "pumpernickel", "rye", "jedzenie", "jedzenia", "jedzonko",
+  "jedzonka", "zarcie", "zarcia", "zarelko", "zarlo", "zarla", "chleb", "chleba", "chlebek", "bulka", "bulki", "bulke",
+  "jesc", "papu", "zryc" })
 local WATER_NAME = { crystal = 55, sparkling = 45, mineral = 35, spring = 25, purified = 15 }
 local FOOD_NAME = { cinnamon = 55, sourdough = 35, pumpernickel = 25, rye = 15 }
 local ROLL = set({ "roll", "rolls" })
@@ -149,7 +153,7 @@ local function guess(word)
 end
 
 local function tokens(message)
-  local text = ns.Russian.Lower(string.lower(message))
+  local text = ns.Russian.Lower(string.lower(ns.Polish.Ascii(message)))
   text = string.gsub(" " .. text .. " ", "%s%+%s", " yes ")
   text = string.gsub(text, "'", "")
   text = string.gsub(text, "[%-=]*>+", " to ")
@@ -249,7 +253,48 @@ local function noteKind(supply, state, kind, at, level)
   end
 end
 
+-- "150 mana on legs", "mana to chest", "LF enchanter 100 mana": an enchant,
+-- not water. "need mana" and "mana water" stay water.
+local ENCHANT = set({ "enchant", "enchants", "enchanter", "enchanters", "enchanting", "enchantment", "enchantments",
+  "ench", "enchs", "chant", "chants", "chanter", "chanters" })
+local ENCHANT_SLOT = set({ "leg", "legs", "chest", "bracer", "bracers", "wrist", "wrists", "glove", "gloves", "boot",
+  "boots", "cloak", "cape", "weapon", "wep", "shield", "helm", "head" })
+local STAT = set({ "mana", "manna", "mane" })
+
+local function wantsEnchant(words)
+  local stat, slot, goods = false, false, false
+  for _, word in ipairs(words) do
+    if ENCHANT[word] then return true end
+    if STAT[word] then stat = true elseif WATER[word] or FOOD[word] then goods = true end
+    if ENCHANT_SLOT[word] then slot = true end
+  end
+  return stat and slot and not goods
+end
+
+-- Wants it for nothing: "lf free port", "port for free", "no gold". Not
+-- "any mage free?", "feel free" or "not free".
+local FREE = set({ "free", "4free", "darmo", "darmowy", "darmowa", "darmowe", "darmowego", "darmowej" })
+local FREE_NOT_AFTER = set({ "feel", "not", "isnt", "you", "u", "youre", "ur", "mage", "mages", "anyone", "anybody",
+  "someone", "is", "are", "im", "when", "if" })
+local BROKE = { " no gold ", " no money ", " cant pay ", " cant afford ", " dont have gold ", " dont have money ",
+  " dont have any gold ", " dont have any money ", " am broke ", " im broke " }
+
+local function wantsFree(words, text)
+  for _, phrase in ipairs(BROKE) do
+    if string.find(text, phrase, 1, true) then return true end
+  end
+  for i, word in ipairs(words) do
+    if FREE[word] then
+      local before, after = words[i - 1], words[i + 1]
+      if (before == "for" or before == "4") and words[i - 2] ~= "not" then return true end
+      if before ~= "for" and before ~= "4" and after ~= "to" and not FREE_NOT_AFTER[before or ""] then return true end
+    end
+  end
+  return false
+end
+
 local function readSupply(words)
+  if wantsEnchant(words) then return nil end
   local supply, state = {}, { counted = false }
   local i = 1
   while i <= #words do
@@ -273,6 +318,20 @@ local function readSupply(words)
   if not supply.found or not wanted(words, supply, state.counted) then return nil end
   supply.found = nil
   return supply
+end
+
+-- "1 stack + UC": how many stacks, when they did not say of what.
+local function bareStacks(words)
+  for i, word in ipairs(words) do
+    local joined = tonumber(string.match(word, "^(%d+)stacks?$"))
+    if joined then return math.min(joined, ns.TRADE_SLOTS) end
+    if STACK_WORD[word] then
+      local before = words[i - 1] or ""
+      local count = tonumber(before) or tonumber(string.match(before, "^x(%d+)$") or string.match(before, "^(%d+)x$"))
+      return math.max(1, math.min(count or 1, ns.TRADE_SLOTS))
+    end
+  end
+  return nil
 end
 
 local function phrases(result, text)
@@ -326,6 +385,7 @@ end
 function Parser.Parse(message)
   local words, text = tokens(message)
   local result = { words = #words, tokens = words, dests = 0, list = {}, supply = readSupply(words) }
+  if not result.supply and not wantsEnchant(words) then result.bareStacks = bareStacks(words) end
   local seen, cities = {}, {}
   local townIndex, townKey
   for i, word in ipairs(words) do
@@ -389,6 +449,7 @@ function Parser.Parse(message)
     if LEAD_IN[words[townIndex + 1]] and cities[townIndex + 2] then result.portal = true end
   end
   readSignals(result, words, text, message)
+  result.free = wantsFree(words, text) or nil
   if string.find(text, " i can ", 1, true) or string.find(text, " can port you ", 1, true) then
     result.sellSoft = true
     result.buyWeak, result.ask = nil, nil
@@ -404,6 +465,10 @@ function Parser.IsKeyword(word)
     if words[word] then return true end
   end
   return false
+end
+
+function Parser.WantsEnchant(text)
+  return wantsEnchant((tokens(text)))
 end
 
 function Parser.Words(text)

@@ -198,8 +198,34 @@ Settings.CUSTOMERS = {
   },
 }
 
+Settings.GUILD = {
+  {
+    key = "freeGuild", text = L["Free for my guild"],
+    hint = L["Guild members get portals, food and water for nothing. Switch it on only when you want."],
+  },
+  {
+    key = "guildPolish", text = L["Guild gets Polish whispers"],
+    hint = L["While the guild is free: Polish, easy-going, no prices. Edit them under Whispers > Guild (Polish)."],
+  },
+  {
+    key = "guildAd", text = L["Tell the guild where I am"],
+    hint = L["Every 4th ad, a short note in guild chat: where you stand and that it is free for them. Only while your guild is free. Edit it under Whispers > Guild (Polish)."],
+  },
+  {
+    key = "guildWatch", text = L["Answer requests in guild chat"],
+    hint = L["Someone in guild chat asks for a portal, water or food: they get a Polish whisper and an invite, like a whisper to you. Only while your guild is free."],
+  },
+  {
+    key = "freeFriends", text = L["Free for my friends"],
+    hint = L["Players on your friends list get everything for nothing. Their whispers say free instead of a price."],
+  },
+}
+
 Settings.GROUP = {
-  { key = "autoRaid", text = L["Turn the group into a raid when it is full"] },
+  {
+    key = "autoRaid", text = L["Turn the group into a raid when it is full"],
+    hint = L["And back into a party when five or fewer are left."],
+  },
   { key = "markSelf", text = L["Mark yourself once you have a group"] },
   { key = "autoKick", text = L["Remove done customers on your next key press"] },
   {
@@ -217,8 +243,20 @@ Settings.RUNES = {
 }
 
 Settings.WINDOW = {
+  {
+    key = "steamDeck", text = L["Steam Deck Mode"],
+    hint = L["The OK window after a trade jumps under your cursor, and the gamepad A button clicks it. You still press every OK yourself."],
+  },
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
+  {
+    key = "talkHideChat", text = L["Keep customer whispers out of the chat"],
+    hint = L["They are in the Conversations panel instead. Whispers from anyone else stay in the chat."],
+  },
+  {
+    key = "talkAutoOpen", text = L["Open Conversations on a new message"],
+    hint = L["Off: the arrow at the side of the window lights up instead."],
+  },
   {
     key = "minimapButton", text = L["Show the minimap button"],
     get = function() return not profile().minimap.hide end,
@@ -273,6 +311,10 @@ Settings.SUPPLIES = {
     hint = L["Your best rank goes in when they trade you, or the level they named. You still click Accept."],
   },
   { key = "adSupplies", text = L["Mention food and water in your ads"] },
+  {
+    key = "friendSupply", text = L["Friends: auto food & water (even when closed)"],
+    hint = L["A friend opens a trade: food and water for their class go in, for free, even with the shop closed. Your guild too while it is free. What they asked for wins. You click Accept."],
+  },
 }
 
 Settings.MESSAGES = {
@@ -317,6 +359,30 @@ Settings.MESSAGES = {
   {
     title = L["Payment"],
     { key = "short", text = L["Not enough"], hint = L["They traded less than the price."] },
+    {
+      key = "dealOnce", text = L["You accepted less"],
+      hint = L["Sent once you accept a trade below the price: fine this time, the full price next time."],
+    },
+    {
+      key = "notFree", text = L["Wants a free portal"],
+      hint = L["They asked for a free portal. They are only told the price and are not invited."],
+    },
+    {
+      key = "notFreeSupply", text = L["Wants free food or water"],
+      hint = L["They asked for free food or water. They are only told the price and are not invited."],
+    },
+    {
+      key = "waterPortal", text = L["Took the portal after food or water"],
+      hint = L["They bought food or water and took a portal too. Not blocked the first time, told it is separate."],
+    },
+    {
+      key = "together", text = L["Portal and food or water together"],
+      hint = L["They want both. One sum for everything, told again when the order changes."],
+    },
+    {
+      key = "shortTogether", text = L["Not enough for both, during the trade"],
+      hint = L["They put in less than the portal and the food or water cost together."],
+    },
     {
       key = "shortTrade", text = L["Not enough, during the trade"],
       hint = L["They put in less than the price while the trade is still open, so you can settle it before you accept."],
@@ -432,6 +498,63 @@ Settings.MESSAGES = {
     { key = "supplyThanks", text = L["Food and water thanks"], hint = L["They paid for their food or water."] },
   },
 }
+
+local TALK_MESSAGES = {
+  title = L["Food & water talk"],
+  { key = "helloWater", text = L["Hello, water"], hint = L["Starts the talk with someone who wants water."] },
+  { key = "helloFood", text = L["Hello, food"], hint = L["Starts the talk with someone who wants food."] },
+  { key = "helloBoth", text = L["Hello, both or not said"], hint = L["Starts the talk when it is both, or not clear yet."] },
+  { key = "askWhat", text = L["Ask: what and how much"], hint = L["They did not say water or food."] },
+  { key = "askOne", text = L["Ask: how many"], hint = L["They named one kind but no number."] },
+  { key = "askOneOther", text = L["Ask: how many, and the other kind?"], hint = L["First answer: how many, and would they like the other kind too."] },
+  { key = "askBoth", text = L["Ask: how many of each"], hint = L["They want both, no numbers yet."] },
+  { key = "askSplit", text = L["Ask: split a number"], hint = L["They gave one number for both kinds."] },
+  { key = "askKindTotal", text = L["Ask: a number, but of what"], hint = L["They gave a number and no kind."] },
+  { key = "askMore", text = L["Ask: how many more"], hint = L["They said more, of the kind they have."] },
+  { key = "askMoreAny", text = L["Ask: how many more, of what"], hint = L["They said more and it is not clear of what."] },
+  { key = "orderSure", text = L["Order confirmed"], hint = L["Everything is known: what, how many, the total."] },
+  { key = "orderOffer", text = L["Order offered"], hint = L["Found in public chat with a clear order."] },
+  { key = "quickWhere", text = L["Panel: Where to?"], hint = L["The WHERE TO? button in Conversations."] },
+  { key = "quickPrice", text = L["Panel: Price"], hint = L["The PRICE button in Conversations, for someone with no deal yet."] },
+}
+
+local TRADE_MESSAGES = {
+  title = L["Trade talk"],
+  { key = "wuAuto", text = L["Gold in trade: put in at once"], hint = L["They gave gold and no number: it becomes water (or what they asked for) right away."] },
+  { key = "wuMany", text = L["Gold in trade: stacks"], hint = L["Someone put gold in the trade without asking: what it buys."] },
+  { key = "wuOne", text = L["Gold in trade: one stack"], hint = L["Their gold buys one stack."] },
+  { key = "wuExtra", text = L["Gold in trade: stacks and pieces"], hint = L["Their gold buys whole stacks and part of one."] },
+  { key = "wuShort", text = L["Gold in trade: not a stack"], hint = L["Their gold is less than one stack."] },
+  { key = "wuTip", text = L["Gold in trade: the rest is a tip"], hint = L["Added when more than six stacks are paid."] },
+  { key = "wuFree", text = L["Gold in trade: free"], hint = L["The same, while it is free for them."] },
+  { key = "wuAsk", text = L["Trade, nothing said"], hint = L["They opened a trade and said nothing for a few seconds."] },
+  { key = "gotStacks", text = L["A number, which kind?"], hint = L["They gave a number in the trade."] },
+  { key = "wuReady", text = L["In the trade, accept"], hint = L["Their order is going in and the gold is enough."] },
+  { key = "wuAddMore", text = L["In the trade, add gold"], hint = L["Their order is going in, the gold is short."] },
+  { key = "orderShort", text = L["Gold short for the order"], hint = L["They changed the gold and it is now too little."] },
+  { key = "tradeMore", text = L["Gold for more stacks"], hint = L["They added gold that buys more stacks."] },
+  { key = "conjureWait", text = L["Conjuring, one moment"], hint = L["Added when it is not in your bags yet."] },
+  { key = "noThanksTip", text = L["No more, thanks for the tip"], hint = L["They said no to more and left the gold."] },
+}
+
+Settings.MESSAGES[#Settings.MESSAGES + 1] = TALK_MESSAGES
+Settings.MESSAGES[#Settings.MESSAGES + 1] = TRADE_MESSAGES
+
+-- Polish copies, one per whisper that has one.
+local names = {}
+for _, group in ipairs(Settings.MESSAGES) do
+  for _, entry in ipairs(group) do names[entry.key] = entry.text end
+end
+names.guildAd = names.guildAd or L["Guild chat ad"]
+local polish = { title = L["Guild (Polish)"] }
+local keys = {}
+for key in pairs(ns.Polish.WHISPERS) do keys[#keys + 1] = key end
+table.sort(keys, function(a, b) return (names[a] or a) < (names[b] or b) end)
+for _, key in ipairs(keys) do
+  polish[#polish + 1] = { key = "pl_" .. key, text = (names[key] or key) .. " (PL)",
+    hint = L["Sent instead of the English one to your guild while it is free."] }
+end
+Settings.MESSAGES[#Settings.MESSAGES + 1] = polish
 
 Settings.ADS = {
   { key = "adYell", text = L["Yell it too"], hint = L["One yell with every third ad, starting with the first. Everyone around you hears it, so yell spam gets reported fast."] },

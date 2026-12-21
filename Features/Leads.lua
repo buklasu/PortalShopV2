@@ -101,6 +101,13 @@ local function approach(customer, key, nearby, sure)
   return L["listed"]
 end
 
+local function inStock(order)
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    if order[kind] and ns.Stock.Count(ns.Conjure.Promise(order, kind)) > 0 then return true end
+  end
+  return false
+end
+
 local function take(request)
   local key, sender, message = request.key, request.sender, request.message
   if not ns.Session:IsOpen() or Customers:Find(key) then return end
@@ -108,16 +115,14 @@ local function take(request)
   customer.said, customer.saidIn = message, request.where
   if request.pickup then ns.Pickup:Mark(customer, request.place, request.origin) end
   customer.dest = request.dest or customer.dest
-  if request.supply and ns.Supplies:On() then ns.Supplies:Add(sender, "channel", request.class, request.supply) end
+  local order
+  if request.supply and ns.Supplies:On() then order = ns.Supplies:Add(sender, "channel", request.class, request.supply) end
   log(sender, message, ns.Chat.OutcomeText(approach(customer, key, request.nearby, request.sure), customer))
-  ns.Changed()
-end
-
-local function inStock(order)
-  for _, kind in ipairs(ns.Conjured.KINDS) do
-    if order[kind] and ns.Stock.Count(ns.Conjure.Promise(order, kind)) > 0 then return true end
+  if order and ns.WalkUp and inStock(order) and not order.offered then
+    order.said, order.offered = message, true
+    pcall(ns.WalkUp.Talk, order, message, true)
   end
-  return false
+  ns.Changed()
 end
 
 local function offerSupply(order, key)
@@ -178,6 +183,20 @@ local function portalRequest(parsed, msg, sure)
   })
 end
 
+-- They ask for it free: only told the price, never listed or invited.
+-- False when it is free for them after all.
+function Leads.TellNotFree(parsed, msg, where)
+  if not parsed.free or ns.TipsOnly() or ns.Free.Is(msg.key) or ns.Sellers.Has(msg.key) then return false end
+  local portal = ns.Portals:Any() and (parsed.portal or parsed.dest) or not parsed.supply
+  if not portal and not ns.Supplies:On() then return false end
+  if ns.Session:IsOpen() and (where == "whisper" or ns.db.profile.autoOffer) then
+    reply({ name = msg.sender, key = msg.key, paid = 0, dest = parsed.dest },
+      portal and "notFree" or "notFreeSupply", where == "whisper" and 60 or OFFER_GAP)
+  end
+  ns.Log.Add(where, msg.sender, msg.text, L["not invited: wants it free, told the price"])
+  return true
+end
+
 function Leads:SendWaiting()
   if not ns.Session:IsOpen() or ns.Portals:Paused() or ns.Pickup:OnTrip() then return end
   for _, customer in ipairs(Customers:All()) do
@@ -205,7 +224,12 @@ function Leads:OnPublic(msg)
   local parsed = Parser.Parse(msg.text)
   local kind, reason, sure = Intent.Portal(parsed, ns.Sellers.Names())
   if kind == Intent.SELL then ns.Sellers.Seen(msg) end
-  if portals and kind == Intent.BUY then
+  local buysPortal = portals and kind == Intent.BUY
+  if parsed.free and not isMage(msg) and not Leads.IgnoredBy(msg.text)
+    and (buysPortal or Intent.Supply(parsed) == Intent.SUPPLY) and Leads.TellNotFree(parsed, msg, "chat") then
+    return
+  end
+  if buysPortal then
     portalRequest(parsed, msg, sure)
   elseif Intent.Supply(parsed) == Intent.SUPPLY then
     supplyRequest(parsed, msg)

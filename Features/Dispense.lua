@@ -34,17 +34,28 @@ local function stackFor(entry)
   return best
 end
 
+-- Pieces of this item still free to sell: in the bags, less what is already
+-- in the trade and what you keep for yourself.
+local function free(entry)
+  local placed = 0
+  for _, slot in pairs(run.placed) do
+    if slot.item == entry.item then placed = placed + slot.count end
+  end
+  return ns.ItemCount(entry.item) - placed - ns.Stock.Reserve(entry)
+end
+
 local function pick(kind, level, floor)
   local found
   local entry = ns.Conjured.Best(kind, level, function(candidate)
-    found = candidate.level >= floor and stackFor(candidate) or nil
+    found = candidate.level >= floor and free(candidate) > 0 and stackFor(candidate) or nil
     return found ~= nil
   end)
   return entry, found
 end
 
 local function place(entry, stack, slot, need)
-  if need and need < stack.count then
+  need = math.min(need or stack.count, free(entry))
+  if need < stack.count then
     if not ns.PutPartInTrade(stack.bag, stack.slot, slot, entry.item, need) then return "busy" end
     run.used[stack.bag .. ":" .. stack.slot] = true
     run.placed[slot] = { item = entry.item, count = need }

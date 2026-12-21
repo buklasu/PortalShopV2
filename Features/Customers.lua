@@ -53,6 +53,7 @@ end
 function Customers:Price(customer)
   if ns.TipsOnly() then return 0 end
   if customer.agreedPrice then return customer.agreedPrice end
+  if customer.key and ns.Free.Is(customer.key) then return 0 end
   local profile = ns.db.profile
   return customer.pickup and profile.pickupPrice or profile.price
 end

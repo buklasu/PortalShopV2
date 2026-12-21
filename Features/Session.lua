@@ -98,6 +98,7 @@ function Session:Running()
 end
 
 function Session:Earn(amount)
+  if ns.Test.On() then return end
   local day = ns.Database.Today(true)
   ns.db.global.stats.total = ns.db.global.stats.total + amount
   day.gold = day.gold + amount
@@ -105,6 +106,7 @@ function Session:Earn(amount)
 end
 
 function Session:RecordSale(customer)
+  if ns.Test.On() then return end
   local stats, day = ns.db.global.stats, ns.Database.Today(true)
   local tip = ns.Customers:Tip(customer)
   local stamp = time()
@@ -128,6 +130,7 @@ function Session:RecordSale(customer)
 end
 
 function Session:RecordSupply(gold, value, goods)
+  if ns.Test.On() then return end
   local stats, day = ns.db.global.stats, ns.Database.Today(true)
   local tip = math.max(0, gold - value)
   touchShift(time())

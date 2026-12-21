@@ -193,11 +193,13 @@ function Portals:UNIT_SPELLCAST_START(_, unit, _, spell)
   if ns.PortalBySpell(spell) then runesAtStart = ns.RuneCount() end
 end
 
-function Portals:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spell)
-  if ns.IsSecret(unit) or unit ~= "player" or ns.IsSecret(spell) then return end
-  local portal = ns.PortalBySpell(spell)
-  if not portal then return end
-  castAt[portal.key] = GetTime()
+local SAME_CAST = 4
+
+-- A portal was opened: from the ring, a city tile, an action bar or a macro.
+function Portals:Opened(portal, at)
+  if castAt[portal.key] and math.abs(castAt[portal.key] - at) < SAME_CAST then return end
+  castAt[portal.key] = at
+  if ns.Trace then ns.Trace.Add("PORTAL-OPEN", portal.key) end
   if ns.db.profile.holdWhileOpen then
     ns.Log.Add("portal", L["you"], portal.name, L["open, new invites wait 60 s"])
   end
@@ -205,6 +207,24 @@ function Portals:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spell)
   self:ScheduleTimer(warnRunes, RUNE_CHECK_DELAY)
   self:ScheduleTimer(ns.Changed, PORTAL_OPEN + 0.1)
   ns.Changed()
+end
+
+function Portals:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spell)
+  if ns.IsSecret(unit) or unit ~= "player" or ns.IsSecret(spell) then return end
+  local portal = ns.PortalBySpell(spell)
+  if portal then self:Opened(portal, GetTime()) end
+end
+
+-- The same seen another way: the portal's cooldown starts. This client can keep
+-- the cast itself from addons.
+function Portals:SPELL_UPDATE_COOLDOWN()
+  local now = GetTime()
+  for _, portal in ipairs(known) do
+    local start, duration = ns.SpellCooldown(portal.spell)
+    if start and duration and duration > GLOBAL_COOLDOWN and now >= start and now - start < SAME_CAST then
+      self:Opened(portal, start)
+    end
+  end
 end
 
 function Portals:OnPortalsChanged()
@@ -218,6 +238,7 @@ function Portals:OnEnable()
   self:Refresh()
   self:RegisterEvent("UNIT_SPELLCAST_START")
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+  self:RegisterEvent("SPELL_UPDATE_COOLDOWN")
   self:RegisterEvent("SPELLS_CHANGED", "OnPortalsChanged")
   self:RegisterEvent("ZONE_CHANGED_NEW_AREA", "OnPortalsChanged")
   self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnPortalsChanged")

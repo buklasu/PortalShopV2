@@ -30,11 +30,12 @@ local function shopPage(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Card(L["Price and key"], Kit.Shop.Fields)
   left:Section(L["Customers"], Kit.Shop.Customers())
+  left:Section(L["Mage network"], Settings.NETWORK)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Section(L["Group"], Settings.GROUP)
   right:Section(L["Runes"], Settings.RUNES)
+  right:Section(L["Guild & friends"], Settings.GUILD)
   right:Section(L["Window"], Settings.WINDOW)
-  right:Section(L["Mage network"], Settings.NETWORK)
 end
 
 local function adsPage(page)

@@ -86,11 +86,15 @@ function Inbox.Read(source, message, sender, ...)
   ns.Trust.SawClass(key, class)
   if not ns.Session:IsOpen() then return nil end
   if key == ns.playerKey then return nil end
+  if not ns.Test.Allows(key) then return nil end
   ns.Messages:Heard(key, message)
   if ns.Group:IsBlocked(key) then
     if source == "whisper" then ns.Group:TellBlocked(sender, key) end
     return nil
   end
+  -- Friends, guild and testers are never skipped as "a mage", so they can
+  -- try the shop out on a mage too.
+  if class == "MAGE" and (ns.Free.IsFriend(key) or ns.Free.InGuild(key) or ns.Test.IsTester(key)) then class = nil end
   return { source = source, text = message, sender = sender, key = key, guid = guid, class = class }
 end
 
@@ -116,11 +120,27 @@ function Inbox:CHAT_MSG_CHANNEL(_, ...)
 end
 
 function Inbox:CHAT_MSG_SAY(_, ...)
-  public(Inbox.Read("say", ...))
+  local msg = Inbox.Read("say", ...)
+  if msg and ns.WalkUp and ns.WalkUp:OnNearby(msg) then return end
+  public(msg)
 end
 
 function Inbox:CHAT_MSG_YELL(_, ...)
   public(Inbox.Read("yell", ...))
+end
+
+-- Guild chat, while the guild is free: someone asking for a portal, water or
+-- food gets the same talk as a whisper (in Polish), answered by whisper.
+function Inbox:CHAT_MSG_GUILD(_, ...)
+  if ns.db.profile.freeGuild ~= true or ns.db.profile.guildWatch == false then return end
+  local msg = Inbox.Read("whisper", ...)
+  if not msg then return end
+  local parsed = ns.Parser.Parse(msg.text)
+  if not (parsed.portal or parsed.supply) then return end
+  if parsed.dest == nil and not parsed.supply and not parsed.portal then return end
+  msg.guild = true
+  if ns.Trace then pcall(ns.Trace.Add, "GUILD-IN", msg.sender, msg.text) end
+  ns.Chat:OnWhisper(msg)
 end
 
 function Inbox:OnGroupChat(_, ...)
@@ -133,6 +153,7 @@ function Inbox:OnEnable()
   self:RegisterEvent("CHAT_MSG_CHANNEL")
   self:RegisterEvent("CHAT_MSG_SAY")
   self:RegisterEvent("CHAT_MSG_YELL")
+  self:RegisterEvent("CHAT_MSG_GUILD")
   self:RegisterEvent("CHAT_MSG_PARTY", "OnGroupChat")
   self:RegisterEvent("CHAT_MSG_PARTY_LEADER", "OnGroupChat")
   self:RegisterEvent("CHAT_MSG_RAID", "OnGroupChat")

@@ -10,6 +10,8 @@ Ads.lastPostedAt = -1000
 
 local RETRY = 10
 local YELL_EVERY = 3
+local GUILD_EVERY = 4
+local guildCount = 0
 
 local posted = 0
 local triedAt = -1000
@@ -31,7 +33,7 @@ function Ads:ReadyIn()
 end
 
 function Ads:AutoArmed()
-  return ns.Session:IsOpen() and ns.db.profile.autoAd == true and self:ReadyIn() == 0 and not ns.Portals:Paused()
+  return not ns.Test.On() and ns.Session:IsOpen() and ns.db.profile.autoAd == true and self:ReadyIn() == 0 and not ns.Portals:Paused()
     and not ns.Pickup:OnTrip()
 end
 
@@ -101,7 +103,17 @@ local function refuse(quiet, text, tone)
   return false
 end
 
+-- Every fourth ad, a short Polish note in guild chat: where you stand, and
+-- that water, food and portals are free for the guild.
+function Ads:GuildAd()
+  local profile = ns.db.profile
+  if profile.guildAd == false or profile.freeGuild ~= true or not IsInGuild() then return end
+  local line = ns.Messages:Line("pl_guildAd", { where = ns.Portals:Where(), cities = ns.Portals:Cities() })
+  if line then ns.SendGuild(line) end
+end
+
 function Ads:Advertise(quiet)
+  if ns.Test.On() then return refuse(quiet, L["No ads in tester mode."], "warn") end
   if self:ReadyIn() > 0 then return false end
   if ns.Portals:Paused() then return refuse(quiet, L["A portal is open. Ads wait until it closes."], "warn") end
   if ns.Pickup:OnTrip() then return refuse(quiet, L["You are on a pickup. Ads wait until you are back."], "warn") end
@@ -117,6 +129,9 @@ function Ads:Advertise(quiet)
   posted = posted + 1
   local every = math.max(1, tonumber(ns.db.profile.adYellEvery) or YELL_EVERY)
   if ns.db.profile.adYell and posted % every == 1 % every then ns.Yell(text) end
+  -- The first ad after opening the shop always tells the guild, then every 4th.
+  guildCount = ns.Session:IsOpen() and guildCount + 1 or 1
+  if guildCount % GUILD_EVERY == 1 then pcall(self.GuildAd, self) end
   if not ns.Session:IsOpen() then ns.Session:SetOpen(true) end
   ns.Changed()
   return true

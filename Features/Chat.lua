@@ -58,7 +58,8 @@ local function resolve(customer, parsed, wanted)
     return "asked"
   end
   if parsed.dest then
-    reply(customer, "unknown", 30)
+    -- They want to come to where you are: you can only port away from here.
+    reply(customer, parsed.dest == ns.Portals:Here() and "elsewhere" or "unknown", 30)
     return "refused"
   end
   if customer.asked and not customer.dest then return stillUnclear(customer) end
@@ -67,7 +68,7 @@ end
 
 local function confirm(customer, before)
   if not Customers:HasPaid(customer) then
-    reply(customer, "confirm", 1)
+    if not ns.Messages:Together(customer) then reply(customer, "confirm", 1) end
   elseif before == nil and customer.paid > 0 and (ns.Messages:IsOn("thanks") or ns.Portals:IsOpen(customer.dest)) then
     ns.Group:Thank(customer)
   else
@@ -127,14 +128,33 @@ local function followUp(customer, outcome, before)
   if customer.dest and customer.dest ~= before then confirm(customer, before) end
 end
 
+-- Someone dealing with you who only says "1 stack": water, or food when that
+-- is all they have ordered. The whisper that follows names it.
+local function readStacks(parsed, customer, key)
+  if parsed.supply or not parsed.bareStacks or not (customer or parsed.dest) then return end
+  local order = ns.Supplies:Find(key)
+  local food = order and (order.food or 0) > 0 and (order.water or 0) == 0
+  parsed.supply = { [food and "food" or "water"] = parsed.bareStacks }
+end
+
 local function supplyOnly(parsed)
   return parsed.supply ~= nil and not parsed.portal and not parsed.invite and parsed.dest == nil
 end
 
 local function addOrder(msg, parsed, template)
   if not ns.Supplies:On() then return nil end
-  local order = ns.Supplies:Add(msg.sender, "whisper", msg.class, parsed.supply)
-  if order and template then reply(order, template, 10) end
+  -- WalkUp already read this whisper into the order ("2 more water").
+  local order = msg.ordered and ns.Supplies:Find(msg.key)
+    or ns.Supplies:Add(msg.sender, "whisper", msg.class, parsed.supply)
+  local customer = Customers:Find(msg.key)
+  if msg.ordered and order then
+    -- Answered there already; only a new city can still change the sum.
+    if customer and not ns.WalkUp.HandOn(msg.key) then ns.Messages:Together(customer) end
+    return order
+  end
+  if order and template then
+    if not (customer and ns.Messages:Together(customer)) then reply(order, template, 10) end
+  end
   return order
 end
 
@@ -175,16 +195,35 @@ local function fetched(customer, parsed, place, origin)
   return ns.Pickup:ToHere(parsed) and ns.Pickup:Any()
 end
 
+-- People asked in chat, got invited, but were in another group and dropped.
+-- If they whisper you soon after ("how much?"), that counts as their request.
+local BUSY_MEMORY = 600
+local busyMemory = {}
+
+function Chat.RememberBusy(customer)
+  busyMemory[customer.key] = { dest = customer.dest, at = GetTime() }
+end
+
+local function cameBack(key)
+  local seen = busyMemory[key]
+  if not seen then return nil end
+  busyMemory[key] = nil
+  if GetTime() - seen.at > BUSY_MEMORY then return nil end
+  return seen
+end
+
 local function portalWhisper(customer, parsed, msg)
   local place, origin = ns.Pickup:Place(parsed)
   local pickup = fetched(customer, parsed, place, origin)
   local wanted = offeredCities(parsed, pickup and { pickup = true, origin = origin } or customer)
-  if not wantsPortal(parsed, customer, wanted) then
+  local back = not customer and cameBack(msg.key)
+  if not back and not wantsPortal(parsed, customer, wanted) then
     log("whisper", msg.sender, msg.text, L["ignored: no request"])
     return
   end
   local fresh = customer == nil
   customer = customer or Customers:Add(msg.sender, "whisper", msg.class)
+  if back and back.dest and #wanted == 0 then customer.dest = back.dest end
   if pickup then ns.Pickup:Mark(customer, place, origin) end
   customer.replied = true
   local before = customer.dest
@@ -202,7 +241,11 @@ local function portalWhisper(customer, parsed, msg)
   else
     followUp(customer, outcome, before)
   end
-  if parsed.supply then addOrder(msg, parsed, outcome == "refused" and "supplyQuote" or "supplyAdded") end
+  if parsed.supply then
+    addOrder(msg, parsed, outcome == "refused" and "supplyQuote" or "supplyAdded")
+  elseif outcome == "set" then
+    ns.Messages:Together(customer)
+  end
   ns.Changed()
 end
 
@@ -251,7 +294,17 @@ local function groupAsk(customer, msg)
     ns.Money.Text(Customers:Price(customer) * party), ns.Money.Text(Customers:Deal(customer))), "info", 15)
 end
 
+-- Someone new who wants it for nothing: told once that it is not free, and
+-- not invited. Asking again without "free" is a normal request.
+local function wantsItFree(msg)
+  if Customers:Find(msg.key) or ns.Supplies:Find(msg.key) or msg.class == "MAGE" then return false end
+  local parsed = Parser.Parse(msg.text)
+  if not (parsed.portal or parsed.dest or parsed.supply) or ns.Leads.IgnoredBy(msg.text) then return false end
+  return ns.Leads.TellNotFree(parsed, msg, "whisper")
+end
+
 function Chat:OnWhisper(msg)
+  if wantsItFree(msg) then return end
   if ns.WalkUp and (ns.WalkUp:OnWhisper(msg) or ns.WalkUp:ChangeOrder(msg) or ns.WalkUp:Generic(msg)) then return end
   local parsed = Parser.Parse(msg.text)
   local portals = ns.Portals:Any()
@@ -261,6 +314,7 @@ function Chat:OnWhisper(msg)
     log("whisper", msg.sender, msg.text, L["ignored: sender is a mage"])
     return
   end
+  readStacks(parsed, customer, msg.key)
   local ignored = not customer and ns.Leads.IgnoredBy(msg.text)
   if ignored then
     log("whisper", msg.sender, msg.text, ignored)
@@ -276,8 +330,20 @@ function Chat:OnWhisper(msg)
   if customer then
     ns.Pickup:Heard(customer)
     groupAsk(customer, msg)
+    -- Paid, or was in another group, and not with you yet: whatever they
+    -- write ("inv", "try again", "I paid"), they get your invite again.
+    if not ns.Group:Has(customer.key) and (Customers:HasPaid(customer) or customer.status == "busy") then
+      if ns.Group:Invite(customer, true) then log("whisper", msg.sender, msg.text, L["invited again"]) end
+    end
   end
   if answersOrder(customer, parsed, msg) then return orderAnswer(msg) end
+  -- You are talking to them yourself: "no only water" answers you, it is not
+  -- a new order. One that names an amount still is.
+  if parsed.supply and not customer and supplyOnly(parsed) and ns.WalkUp and ns.WalkUp.HandOn(msg.key)
+    and not ns.WalkUp.Counted(msg.text) then
+    log("whisper", msg.sender, msg.text, L["ignored: you are talking to them yourself"])
+    return
+  end
   if parsed.supply and (supplyOnly(parsed) or not portals) then
     supplyWhisper(customer, parsed, msg)
   else
@@ -289,15 +355,26 @@ function Chat:OnCustomerChat(customer, msg, where)
   local parsed = Parser.Parse(msg.text)
   local wanted = offeredCities(parsed, customer)
   local awaiting = customer.asked == true and not customer.dest
-  if #wanted == 0 and not (awaiting and parsed.dest) then return end
+  if where ~= "chat" then readStacks(parsed, customer, msg.key) end
+  local supply = where ~= "chat" and parsed.supply ~= nil
+  if #wanted == 0 and not (awaiting and parsed.dest) then
+    if supply and addOrder(msg, parsed, "supplyAdded") then
+      log(where, msg.sender, msg.text, L["food and water order"])
+      ns.Changed()
+    end
+    return
+  end
   local before = customer.dest
   local outcome = resolve(customer, parsed, wanted)
   log(where, msg.sender, msg.text, Chat.OutcomeText(outcome, customer))
+  local order = supply and addOrder(msg, parsed)
   if customer.dest and customer.dest ~= before then confirm(customer, before) end
+  if order and not msg.ordered and not ns.Messages:Together(customer) then reply(order, "supplyAdded", 10) end
   ns.Changed()
 end
 
 function Chat:OnGroup(msg)
+  if ns.WalkUp and ns.WalkUp:OnGroupChat(msg) then return end
   local customer = Customers:Find(msg.key)
   if not customer then return end
   ns.Pickup:Heard(customer)
@@ -335,15 +412,16 @@ end
 function Chat:PARTY_INVITE_REQUEST(_, sender)
   if not ns.Session:IsOpen() or not ns.db.profile.declineInvites or not ns.Portals:Any() then return end
   sender = ns.Text(sender)
-  if not sender then return end
+  if not sender or not ns.Test.AllowsName(sender) then return end
   ns.DeclineInvite()
   C_Timer.After(INVITE_WAIT, function() answerInvite(sender) end)
 end
 
 local BUSY = ns.SystemPattern("ERR_ALREADY_IN_GROUP_S")
+local DECLINED = ns.SystemPattern("ERR_DECLINE_GROUP_S")
 local SYSTEM = {
   { pattern = BUSY, outcome = "busy" },
-  { pattern = ns.SystemPattern("ERR_DECLINE_GROUP_S"), outcome = "declined" },
+  { pattern = DECLINED, outcome = "declined" },
   { pattern = ns.SystemPattern("ERR_BAD_PLAYER_NAME_S"), outcome = "declined" },
 }
 
@@ -359,9 +437,39 @@ local function inviteFailed(customer, outcome)
   ns.Changed()
 end
 
+-- An invite the game says nothing about (no "You have invited", no "already in
+-- a group") went nowhere, mostly because their own join request is waiting.
+local INVITE_ANSWER = 3
+local answered = {}
+local INVITED = ns.SystemPattern and ns.SystemPattern("ERR_INVITE_PLAYER_S")
+
+function Chat.WatchInvite(customer)
+  local key, at = customer.key, GetTime()
+  answered[key] = nil
+  C_Timer.After(INVITE_ANSWER, function()
+    if answered[key] and answered[key] >= at then return end
+    if ns.Group:Has(key) or customer.status ~= "invited" or Customers:Find(key) ~= customer then return end
+    log("group", customer.name, "", L["invite got no answer from the game"])
+    ns.Notify(string.format(L["Your invite to %s went nowhere. If they asked to join, accept their request."],
+      customer.name), "warn", 12)
+  end)
+end
+
 function Chat:CHAT_MSG_SYSTEM(_, message)
   message = ns.Text(message)
   if not message then return end
+  local invited = INVITED and string.match(message, INVITED)
+  if invited then answered[ns.Key(invited)] = GetTime() end
+  local declined = DECLINED and string.match(message, DECLINED)
+  if declined then ns.Supplies.Declined(ns.Key(declined)) end
+  local joining = Chat.JoinLine(message)
+  if joining then
+    Chat.JoinRequest(joining)
+    return
+  end
+  if ns.Session:IsOpen() and string.find(string.lower(message), "join", 1, true) then
+    log("debug", "", message, L["system line with join"])
+  end
   for _, rule in ipairs(SYSTEM) do
     local name = rule.pattern and string.match(message, rule.pattern)
     local customer = name and Customers:Find(ns.Key(name))
@@ -399,7 +507,7 @@ local function pendingRequests()
 end
 
 function Chat.JoinRequest(sender)
-  if not ns.Session:IsOpen() or not ns.Portals:Any() then return end
+  if not ns.Session:IsOpen() or not ns.Portals:Any() or not ns.Test.AllowsName(sender) then return end
   local key = ns.Key(sender)
   if key == ns.playerKey then return end
   local now = GetTime()
@@ -409,12 +517,14 @@ function Chat.JoinRequest(sender)
   if ns.Group:Has(key) then return end
   local customer = Customers:Find(key)
   if customer and (Customers:HasPaid(customer) or customer.dest or customer.status ~= "lead" or not customer.fromInvite) then
-    log("invite", sender, "", L["asked to join, invited"])
+    -- While their request waits, an invite from you goes nowhere: the
+    -- request itself has to be accepted, and that click is yours.
+    log("invite", sender, "", L["asked to join: accept their request"])
     if not customer.dest then
       customer.asked = true
       reply(customer, Customers:HasPaid(customer) and "askPaid" or "ask", 30)
     end
-    ns.Group:Invite(customer, true)
+    ns.Notify(string.format(L["%s asks to join your group. Click Accept on the request."], sender), "good", 15)
     ns.Changed()
     return
   end
@@ -433,9 +543,53 @@ function Chat:GROUP_INVITE_CONFIRMATION()
   for _, name in ipairs(pendingRequests()) do Chat.JoinRequest(name) end
 end
 
+-- Asked again every few seconds: not every client sends the event.
+function Chat.PollRequests()
+  if not ns.Session:IsOpen() then return end
+  for _, name in ipairs(pendingRequests()) do Chat.JoinRequest(name) end
+end
+
+-- A join request as a chat line, in the words this client uses.
+local JOIN_LINES = {
+  "^(.-) has requested to join", "^(.-) requests to join", "^(.-) wants to join", "^(.-) would like to join",
+  "^(.-) asks to join", "^(.-) has asked to join",
+}
+
+-- Names can have a space ("Virve Rosti"); a link and "X's friend" in front are dropped.
+function Chat.JoinLine(message)
+  local text = string.gsub(message, "|H[^|]*|h%[?([^%]|]*)%]?|h", "%1")
+  text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+  text = string.gsub(text, "|r", "")
+  for _, pattern in ipairs(JOIN_LINES) do
+    local name = string.match(text, pattern)
+    if name and name ~= "" then
+      name = string.match(name, "'s friend (.+)$") or name
+      name = string.match(name, "^%s*(.-)%s*$")
+      if name ~= "" and #name <= 40 then return name end
+    end
+  end
+  return nil
+end
+
+-- What this client shows for group requests goes in the log, so the next
+-- missed one can be read there.
+local function notePopup(which, text, ...)
+  if not ns.Session:IsOpen() or type(which) ~= "string" then return end
+  local upper = string.upper(which)
+  if not (string.find(upper, "INVITE") or string.find(upper, "JOIN") or string.find(upper, "GROUP")
+    or string.find(upper, "PARTY")) then return end
+  if upper == "PARTY_INVITE" then return end
+  local shown = ns.Text(text)
+  log("debug", which, shown or "", L["group popup seen"])
+  for _, name in ipairs(pendingRequests()) do Chat.JoinRequest(name) end
+  local name = shown and Chat.JoinLine(shown)
+  if name then Chat.JoinRequest(name) end
+end
+
 function Chat:OnEnable()
   self:RegisterEvent("CHAT_MSG_SYSTEM")
   self:RegisterEvent("PARTY_INVITE_REQUEST")
   pcall(self.RegisterEvent, self, "GROUP_INVITE_CONFIRMATION")
+  if StaticPopup_Show then hooksecurefunc("StaticPopup_Show", notePopup) end
   ns.AddChatFilter("CHAT_MSG_SYSTEM", hideRepeatBusy)
 end

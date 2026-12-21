@@ -233,12 +233,18 @@ local function buildMarkButton()
   return mark
 end
 
+-- The key is the shop's only while the shop is open. Closed, it is your own
+-- again: whatever you have on it in the game (in a fight: once it is over).
+local function keyIsOurs()
+  return ns.Session:IsOpen() or ns.Demo:Active()
+end
+
 function CastButton:ApplyKey()
   if not owner then return end
   ns.Secure.Run("castKey", function()
     ClearOverrideBindings(owner)
     local key = ns.db.profile.castKey
-    if key ~= "" and owner:IsShown() then
+    if key ~= "" and owner:IsShown() and keyIsOurs() then
       SetOverrideBindingClick(owner, true, key, CAST_NAME, "LeftButton")
     end
   end)
@@ -511,7 +517,7 @@ end
 function CastButton:Refresh()
   if not button then return end
   local key = ns.db.profile.castKey
-  button.keyFrame:SetShown(key ~= "")
+  button.keyFrame:SetShown(key ~= "" and keyIsOurs())
   button.keyText:SetText(key)
   local room = button.textRoom - (key ~= "" and KEY_ROOM or NO_KEY_ROOM)
   button.title:SetWidth(room)
@@ -547,5 +553,17 @@ function CastButton:Ring()
 end
 
 function CastButton:OnEnable()
-  self:RegisterMessage(ns.CHANGED, applyMarkKeys)
+  local ours
+  self:RegisterMessage(ns.CHANGED, function()
+    applyMarkKeys()
+    -- Demo has no message of its own.
+    if owner and ours ~= keyIsOurs() then
+      ours = keyIsOurs()
+      self:ApplyKey()
+    end
+  end)
+  self:RegisterMessage(ns.OPEN_CHANGED, function()
+    ours = keyIsOurs()
+    self:ApplyKey()
+  end)
 end

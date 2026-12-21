@@ -55,7 +55,7 @@ local TICK = 0.5
 local MINUTE, HOUR = 60, 3600
 local DEFAULT_POINT = { "CENTER", UIParent, "CENTER", 320, 60 }
 
-local frame, strip, list, notice, emptyText, footer, header
+local frame, strip, list, notice, emptyText, footer, header, tradeBox
 local rows, cells, conjureCells, ghosts = {}, {}, {}, {}
 local needs, needsKey = {}, ""
 local stripHeight = SEG_HEIGHT
@@ -627,6 +627,12 @@ local function refreshHeader()
   local open = ns.Session:IsOpen() or ns.Demo:Active()
   local away = open and ns.Pickup:OnTrip() and not ns.Demo:Active()
   header.toggle.Set(open, away)
+  if ns.Test.On() then
+    header.state:SetText(UI.Upper(L["Tester mode"]))
+    UI.Color(header.state, C.gold)
+    return
+  end
+  UI.Color(header.state, C.dim)
   header.state:SetText(UI.Upper(away and tripText() or open and openText() or L["Closed"]))
 end
 
@@ -671,6 +677,14 @@ function MainWindow:Refresh()
   refreshConjure()
   refreshStrip()
   local top = STRIP_TOP + stripHeight + CARD_GAP
+  local trading = ns.TradeBox.Refresh()
+  list:ClearAllPoints()
+  if trading then
+    list:SetPoint("TOPLEFT", tradeBox, "BOTTOMLEFT", 0, -CARD_GAP)
+    top = top + ns.TradeBox.HEIGHT + CARD_GAP
+  else
+    list:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
+  end
   local y = refreshRows(refreshNotice(CARD_HEAD)) + CARD_BOTTOM
   ns.Secure.Run("height", function()
     list:SetHeight(y)
@@ -761,8 +775,12 @@ local function buildHeader()
   end)
   UI.Tooltip(unstick, L["Fix trade"],
     L["Closes a stuck trade window and drops anything held on the cursor. Nothing is traded."])
+  local tester = UI.IconButton(frame, 28, "test", HEAD_ICON)
+  tester:SetPoint("RIGHT", unstick, "LEFT", -2, 0)
+  tester:SetScript("OnClick", function() ns.TestPanel:Toggle() end)
+  UI.Tooltip(tester, L["Tester mode"], L["Serve only the friends you tick, with no ads. To try things out with them."])
   header.toggle = buildChip()
-  header.toggle:SetPoint("RIGHT", unstick, "LEFT", -8, 0)
+  header.toggle:SetPoint("RIGHT", tester, "LEFT", -8, 0)
   UI.Tooltip(header.toggle, L["Shop"],
     L["Open: whispers and chat requests are answered and invited. Closed: nothing is sent."])
   local rule = frame:CreateTexture(nil, "BORDER")
@@ -782,6 +800,8 @@ local function buildList()
   list = CreateFrame("Frame", nil, frame)
   list:SetSize(INNER, CARD_HEAD)
   list:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
+  tradeBox = ns.TradeBox.Build(frame, INNER)
+  tradeBox:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
   local title = UI.Title(list, 11, C.accent)
   title:SetPoint("TOPLEFT", 2, -4)
   title:SetText(UI.Upper(L["Customers"]))

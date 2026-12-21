@@ -32,23 +32,38 @@ local function hasRoom()
   return false
 end
 
+local function notInvited(order, why)
+  if order.notInvited == why then return false end
+  order.notInvited = why
+  ns.Log.Add("invite", order.name, "", string.format(L["food and water buyer not invited: %s"], why))
+  return false
+end
+
 function Supplies:Invite(order)
   if ns.db.profile.inviteSupply == false or order.demo or ns.Demo:Active() then return false end
-  if not ns.Session:IsOpen() or ns.Customers:Find(order.key) or ns.Group:Has(order.key) then return false end
-  if not inStock(order) then return false end
+  if ns.Group:Has(order.key) or order.declined then return false end
+  if not ns.Session:IsOpen() then return notInvited(order, L["shop is closed"]) end
+  if ns.Customers:Find(order.key) then return notInvited(order, L["already a portal customer"]) end
+  if not inStock(order) then return notInvited(order, L["none in your bags yet"]) end
   local trade = ns.Trade:Current()
   if trade and trade.name and ns.Key(trade.name) == order.key then return false end
   local now = GetTime()
   if invitedAt[order.key] and now - invitedAt[order.key] < INVITE_GAP then return false end
   if not hasRoom() then
-    ns.Log.Add("invite", order.name, "", L["food and water buyer not invited: group is full"])
-    return false
+    return notInvited(order, IsInGroup() and not ns.IsLeader() and L["you are not the leader"] or L["group is full"])
   end
   invitedAt[order.key] = now
   order.invited = true
+  order.tries = (order.tries or 0) + 1
   ns.Invite(order.name)
   ns.Log.Add("invite", order.name, "", L["invited for food and water"])
   return true
+end
+
+-- They said no to the invite: no more of them, unless they write again.
+function Supplies.Declined(key)
+  local order = key and byKey[key]
+  if order then order.declined = true end
 end
 
 local function kickBuyer(order)
@@ -133,7 +148,7 @@ function Supplies:Add(name, source, class, supply)
     byKey[key] = order
     orders[#orders + 1] = order
   end
-  if source == "whisper" then order.source = source end
+  if source == "whisper" then order.source, order.declined = source, nil end
   fill(order, supply)
   order.since = GetTime()
   ns.Dispense:OrderChanged(order)
@@ -157,8 +172,8 @@ function Supplies:Clear()
   orders, byKey = {}, {}
 end
 
-function Supplies:Price()
-  if ns.TipsOnly() then return 0 end
+function Supplies:Price(key)
+  if ns.TipsOnly() or (key and ns.Free.Is(key)) then return 0 end
   return ns.db.profile.supplyPrice
 end
 
@@ -178,7 +193,7 @@ end
 function Supplies:Value(order)
   local items = 0
   for _, kind in ipairs(ns.Conjured.KINDS) do items = items + Supplies.Items(order, kind) end
-  return ns.Conjured.Value(items, self:Price())
+  return ns.Conjured.Value(items, self:Price(order.key))
 end
 
 function Supplies:Deliver(order, given)
@@ -208,9 +223,29 @@ local function delivered(order, goods)
   return got
 end
 
+local lastKind = {}
+local paidFor = {}
+
+-- They paid for food or water in full (or got it free) this session.
+function Supplies.PaidFor(key)
+  return paidFor[key] == true
+end
+
+function Supplies.LastKind(key)
+  return lastKind[key]
+end
+
 function Supplies:Sold(name, goods, gold, value, withPortal)
   if gold > 0 then ns.Session:RecordSupply(gold, value, goods) end
+  lastKind[ns.Key(name)] = (goods.food or 0) > (goods.water or 0) and "food" or "water"
   local order = byKey[ns.Key(name)]
+  -- Shows up in Conversations, so the pill turns to Paid after the trade.
+  if gold >= value and (gold > 0 or value == 0) then paidFor[ns.Key(name)] = true end
+  if not withPortal and gold >= value then
+    local text = gold > 0 and string.format(L["paid %s for food and water"], ns.Money.Text(gold))
+      or L["got food and water for free"]
+    ns.Log.Add("trade", name, "", text)
+  end
   if order then
     self:Deliver(order, goods)
     if not withPortal and gold >= value then
@@ -237,6 +272,8 @@ local function tradingKey()
   return trade and trade.name and ns.Key(trade.name) or nil
 end
 
+local MAX_TRIES = 3
+
 function Supplies:Tick()
   local on, now, trading = self:On(), GetTime(), tradingKey()
   for i = #orders, 1, -1 do
@@ -244,6 +281,15 @@ function Supplies:Tick()
       kickBuyer(orders[i])
       self:Drop(orders[i])
       ns.Changed()
+    end
+  end
+  -- Not invited yet (nothing in the bags, group full, ...) or not in the group
+  -- after an invite: try again, a few times.
+  if not on then return end
+  for _, order in ipairs(orders) do
+    local waiting = not ns.Group:Has(order.key) and order.key ~= trading
+    if waiting and (order.tries or 0) < MAX_TRIES then
+      if not order.invited or now - (invitedAt[order.key] or 0) >= INVITE_GAP * 2 then self:Invite(order) end
     end
   end
 end

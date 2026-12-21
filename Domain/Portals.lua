@@ -23,11 +23,12 @@ ns.PORTALS = {
   },
   {
     key = "orgrimmar", spell = 11417, teleport = 3567, name = "Orgrimmar", short = "Org",
-    around = "Durotar", words = { "orgrimmar", "orgrimar", "ogrimmar", "orgri", "ogri", "ogrim", "org", "ogg", "og" },
+    around = "Durotar", words = { "orgrimmar", "orgrimar", "ogrimmar", "orgri", "ogri", "ogrim", "org", "ogg", "og", "ogr", "orgr",
+      "orgi", "orgrimmer", "ogrimar" },
   },
   {
     key = "undercity", spell = 11418, teleport = 3563, name = "Undercity", short = "UC",
-    around = "Tirisfal Glades", words = { "undercity", "uc" }, near = { "ud" },
+    around = "Tirisfal Glades", words = { "undercity", "uc", "under", "undercit", "udercity", "undacity" }, near = { "ud" },
   },
   {
     key = "thunderbluff", spell = 11420, teleport = 3566, name = "Thunder Bluff", short = "TB",

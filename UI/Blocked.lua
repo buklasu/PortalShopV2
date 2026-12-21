@@ -59,7 +59,7 @@ local function textButton(row, x, onClick)
 end
 
 local function primaryClicked(row)
-  if row.kind == "theirs" then ns.Group:Block(row.who) else ns.Group:Unblock(row.who) end
+  if row.kind == "theirs" then ns.Group:Block(row.who) else ns.Freeload.Pardon(row.who) end
 end
 
 local function shareClicked(row)

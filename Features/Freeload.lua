@@ -18,15 +18,47 @@ local function inCity(unit, portal)
   return name ~= nil and string.lower(name) == string.lower(portal.name)
 end
 
+-- Bought food or water and took a portal as if it came with it: told once,
+-- kindly, that they are separate. The next time it counts as usual.
+local function boughtSupplies(key)
+  return ns.Supplies:Find(key) ~= nil or ns.Supplies.LastKind(key) ~= nil
+end
+
+local function toldBefore(key)
+  local told = ns.db.global.waterNoted
+  return told ~= nil and told[key] ~= nil
+end
+
+local function tellSeparate(watch)
+  local customer, portal = watch.customer, watch.portal
+  ns.db.global.waterNoted = ns.db.global.waterNoted or {}
+  ns.db.global.waterNoted[customer.key] = time()
+  ns.Log.Add("portal", customer.name, portal.name, L["took the portal after buying food or water, told they are separate"])
+  ns.Messages:Reply({ name = customer.name, key = customer.key, paid = 0, dest = portal.key }, "waterPortal", 60)
+  ns.Notify(string.format(L["%s took your portal to %s after buying food or water. Not blocked, told it is separate."],
+    customer.name, portal.name), "warn", NOTICE_SECONDS)
+end
+
 local function catch(watch)
   local customer, portal = watch.customer, watch.portal
+  -- Only someone who really paid for their food or water is let off once.
+  -- An unpaid order and a free portal: blocked like anyone else.
+  if ns.Supplies.PaidFor(customer.key) and not toldBefore(customer.key) then return tellSeparate(watch) end
   ns.Log.Add("portal", customer.name, portal.name, L["took the portal without paying"])
   ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
   ns.addon:SendMessage(ns.CAUGHT, customer, portal, ns.Customers:Price(customer))
   local text = L["%s took your portal to %s without paying. Blocked. Click here to undo."]
   ns.Notify(string.format(text, customer.name, portal.name), "bad", NOTICE_SECONDS, function()
-    ns.Group:Unblock(customer.name)
+    Freeload.Pardon(customer.name)
     ns.Notify(string.format(L["%s is no longer blocked."], customer.name), "info")
+  end)
+end
+
+local function unproven(watch)
+  local customer, portal = watch.customer, watch.portal
+  local text = L["%s left without paying while your portal to %s was open. Nobody saw them take it, so not blocked. Click here to block."]
+  ns.Notify(string.format(text, customer.name, portal.name), "warn", NOTICE_SECONDS, function()
+    ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
   end)
 end
 
@@ -57,23 +89,42 @@ local function track(watch, now)
   end
 end
 
+local function unitOf(key)
+  for _, unit in ipairs(ns.GroupUnits()) do
+    local name = ns.UnitFullName(unit)
+    if name and ns.Key(name) == key then return unit end
+  end
+  return nil
+end
+
 local function settled(watch, now)
   local customer = watch.customer
-  if ns.Customers:HasPaid(customer) then return true end
+  if watch.supply then
+    if ns.Customers:Find(customer.key) then return true end
+    customer.unit = unitOf(customer.key)
+  elseif ns.Customers:HasPaid(customer) then
+    return true
+  end
   if not customer.unit then
-    -- Left the group while a portal was open, unpaid. Through the portal and
-    -- out at once leaves no time to see them jump; and this client can keep
-    -- who is visible from addons. Only someone seen far away the whole time,
-    -- or offline, is let go.
-    local farAway = watch.sawFar and not watch.seenNear
-    if watch.jumped or watch.wasAtPortal or (not farAway and not watch.offline) then catch(watch) end
+    -- Out of the group. That alone proves nothing: only someone seen vanishing
+    -- at the portal is blocked. A portal customer who left unpaid is reported
+    -- to you, and you decide.
+    if watch.jumped then
+      catch(watch)
+    elseif not watch.supply and not watch.offline and (watch.seenNear or not watch.sawFar) then
+      unproven(watch)
+    end
     return true
   end
-  if now > watch.ends or ns.Customers:Find(customer.key) ~= customer then return true end
+  if now > watch.ends or (not watch.supply and ns.Customers:Find(customer.key) ~= customer) then return true end
   if inCity(customer.unit, watch.portal) then
-    catch(watch)
+    -- Seen somewhere else first, so they came through the portal. Someone who
+    -- was in that city all along (their place shows a moment after joining) did not.
+    if watch.elsewhere or watch.seenNear then catch(watch) end
     return true
   end
+  local _, place = ns.CityOf(customer.unit)
+  if place then watch.elsewhere = true end
   track(watch, now)
   return false
 end
@@ -103,6 +154,17 @@ local function sold(portal)
   return false
 end
 
+local function watchBuyers(portal, ends, spot)
+  for _, unit in ipairs(ns.GroupUnits()) do
+    local name = ns.UnitFullName(unit)
+    local key = name and ns.Key(name)
+    if key and not watched[key] and not ns.Customers:Find(key) and boughtSupplies(key) and not inCity(unit, portal) then
+      watched[key] = { customer = { name = name, key = key, unit = unit, paid = 0 }, portal = portal, ends = ends,
+        spot = spot, supply = true }
+    end
+  end
+end
+
 function Freeload:OnPortalOpened(_, key)
   local portal = ns.PortalByKey(key)
   if not portal or ns.Demo:Active() or ns.TipsOnly() or not sold(portal) then return end
@@ -114,6 +176,7 @@ function Freeload:OnPortalOpened(_, key)
       watched[customer.key] = { customer = customer, portal = portal, ends = ends, spot = spot }
     end
   end
+  watchBuyers(portal, ends, spot)
   if next(watched) and not ticker then ticker = self:ScheduleRepeatingTimer("Check", CHECK_EVERY) end
 end
 
@@ -124,6 +187,8 @@ function Freeload:WatchJoiners()
   local open = ns.Portals:OpenKeys()
   if #open == 0 then return end
   local now, spot = GetTime(), ns.Position("player")
+  local first = ns.PortalByKey(open[1])
+  if first then watchBuyers(first, now + WATCH_SECONDS, spot) end
   for _, customer in ipairs(ns.Customers:All()) do
     if not watched[customer.key] and customer.unit and not customer.demo and not ns.Customers:HasPaid(customer) then
       local key = ns.Portals:IsOpen(customer.dest) and customer.dest or open[1]
@@ -140,7 +205,175 @@ function Freeload:GROUP_ROSTER_UPDATE()
   self:ScheduleTimer("WatchJoiners", 0.2)
 end
 
+-- Apologies. Unblocking someone who was blocked for a portal means it was a
+-- mistake: they get a whisper at once and a letter at your next mailbox visit.
+-- The letter is only filled in; you put in the silver and click Send.
+local APOLOGY = "Hi! Sorry, I blocked you by mistake earlier. I'm working on my own addon and it had a bug. "
+  .. "You're unblocked now, my apologies!"
+local APOLOGY_WATER = "Hi! Sorry, the message about the portal was a mistake. I'm working on my own addon and it "
+  .. "had a bug. You did nothing wrong!"
+local LETTER_SUBJECT = "Sorry!"
+local LETTER = "Hi! I blocked you by mistake and accused you of taking a portal without paying. "
+  .. "I'm working on my own addon and it had a bug. You're unblocked now. "
+  .. "Please take these 50 silver as an apology.\n\n"
+local LETTER_WATER = "Hi! You bought food or water from me and got a message about taking a portal. "
+  .. "That was a mistake: I'm working on my own addon and it had a bug. You did nothing wrong, sorry!\n\n"
+local FILL_DELAY = 0.7
+local WHISPER_WAIT = 10
+local NOT_FOUND = ns.SystemPattern("ERR_CHAT_PLAYER_NOT_FOUND_S")
+local whisperedAt = {}
+local mailTo, mailOpen
+
+local function letters()
+  local global = ns.db.global
+  global.letters = global.letters or {}
+  return global.letters
+end
+
+local function letterFor(key)
+  for i, letter in ipairs(letters()) do
+    if letter.key == key then return letter, i end
+  end
+  return nil
+end
+
+local function queueLetter(name, water, from)
+  local key = ns.Key(name)
+  local letter = letterFor(key)
+  if letter then return letter, false end
+  letter = { key = key, name = name, water = water or nil, from = from or ns.playerKey }
+  local list = letters()
+  list[#list + 1] = letter
+  return letter, true
+end
+
+local function dropLetter(key)
+  local _, at = letterFor(key)
+  if at then table.remove(letters(), at) end
+end
+
+-- Blocked again since: no letter for them.
+local function nextLetter()
+  for _, letter in ipairs(letters()) do
+    if letter.from == ns.playerKey and not ns.db.global.blocked[letter.key] then return letter end
+  end
+  return nil
+end
+
+-- The whisper now, the letter later.
+function Freeload.Sorry(name, water)
+  if ns.Test.On() then return end
+  local letter, new = queueLetter(name, water)
+  if not new then return end
+  whisperedAt[letter.key] = GetTime()
+  ns.SendWhisper(water and APOLOGY_WATER or APOLOGY, name)
+  ns.Print("Apology sent to " .. name .. ". The letter is filled in at your next mailbox visit.")
+end
+
+-- You unblock them yourself (not: they paid their debt).
+function Freeload.Pardon(name)
+  local key = ns.Key(name)
+  local info = ns.Reports.InfoOf(key)
+  local mistake = ns.db.global.blocked[key] ~= nil and info ~= nil and info.reason == ns.Reports.UNPAID
+  ns.Group:Unblock(name)
+  if mistake then Freeload.Sorry(name) end
+end
+
+function Freeload:CHAT_MSG_SYSTEM(_, message)
+  message = ns.Text(message)
+  local name = message and NOT_FOUND and string.match(message, NOT_FOUND)
+  local key = name and ns.Key(name)
+  if not key or not whisperedAt[key] or GetTime() - whisperedAt[key] > WHISPER_WAIT then return end
+  whisperedAt[key] = nil
+  ns.Log.Add("group", name, "", "offline, the apology did not arrive")
+  ns.Print(name .. " is offline, the whisper did not arrive. The letter will.")
+end
+
+local function fillLetter(letter)
+  if not mailOpen or not SendMailNameEditBox then
+    ns.Print("Open a mailbox first.")
+    return
+  end
+  local text = (letter.water and LETTER_WATER or LETTER) .. ns.playerName
+  if MailFrameTab2 and SendMailFrame and not SendMailFrame:IsShown() then MailFrameTab2:Click() end
+  SendMailNameEditBox:SetText(letter.name)
+  if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(LETTER_SUBJECT) end
+  if MailEditBox and MailEditBox.SetInputText then
+    MailEditBox:SetInputText(text)
+  elseif SendMailBodyEditBox then
+    SendMailBodyEditBox:SetText(text)
+  end
+  ns.Print("Letter to " .. letter.name .. " is ready. " .. (letter.water and "No silver needed, just click Send."
+    or "Put in 50 silver and click Send."))
+end
+
+local function tryFill(letter)
+  local ok, problem = pcall(fillLetter, letter)
+  if not ok then ns.Print("The letter could not be filled in: " .. tostring(problem)) end
+end
+
+-- /pshop2 sorry: the next letter; sorry skip: none for the one who is next;
+-- sorry Name: a mistake with this player, whisper and letter.
+function Freeload.Letter(name)
+  if name == "skip" then
+    local skipped = nextLetter()
+    if skipped then dropLetter(skipped.key) end
+    name = ""
+  end
+  if name ~= "" then
+    local key = ns.Key(name)
+    local noted = ns.db.global.waterNoted
+    if ns.db.global.blocked[key] then
+      Freeload.Pardon(name)
+    elseif not letterFor(key) then
+      Freeload.Sorry(name, noted ~= nil and noted[key] ~= nil)
+    end
+    if mailOpen and letterFor(key) then tryFill(letterFor(key)) end
+    return
+  end
+  local letter = nextLetter()
+  if letter then tryFill(letter) else ns.Print("No apology is waiting.") end
+end
+
+function Freeload:MAIL_SHOW()
+  mailOpen = true
+  C_Timer.After(FILL_DELAY, function()
+    local letter = mailOpen and nextLetter()
+    if letter then tryFill(letter) end
+  end)
+end
+
+function Freeload:MAIL_CLOSED()
+  mailOpen = false
+end
+
+function Freeload:MAIL_SEND_SUCCESS()
+  local key = mailTo
+  mailTo = nil
+  if not key or not letterFor(key) then return end
+  dropLetter(key)
+  C_Timer.After(FILL_DELAY, function()
+    local letter = nextLetter()
+    if not letter then
+      ns.Print("All apologies are out.")
+    elseif mailOpen then
+      tryFill(letter)
+    end
+  end)
+end
+
+function Freeload:MAIL_FAILED()
+  mailTo = nil
+end
+
 function Freeload:OnEnable()
+  self:RegisterEvent("CHAT_MSG_SYSTEM")
+  for _, event in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED" }) do
+    pcall(self.RegisterEvent, self, event)
+  end
+  if SendMail then
+    hooksecurefunc("SendMail", function(name) mailTo = type(name) == "string" and ns.Key(name) or nil end)
+  end
   self:RegisterMessage(ns.PORTAL_OPENED, "OnPortalOpened")
   self:RegisterEvent("GROUP_ROSTER_UPDATE")
 end

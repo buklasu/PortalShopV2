@@ -737,18 +737,15 @@ function UI.Credit(parent, onClick, clickHint)
   made:SetPoint("LEFT", 0, 0)
   made:SetText(L["Made by"])
   local logo = CreateFrame("Button", nil, holder)
-  logo:SetSize(LOGO_WIDTH, LOGO_HEIGHT)
-  logo:SetPoint("LEFT", made, "RIGHT", 8, 0)
-  local art = logo:CreateTexture(nil, "ARTWORK")
-  art:SetAllPoints()
-  art:SetTexture(UI.LOGO)
-  art:SetAlpha(LOGO_ALPHA)
-  holder:SetSize((made:GetStringWidth() or 44) + 8 + LOGO_WIDTH, LOGO_HEIGHT)
-  logo:HookScript("OnEnter", function() art:SetAlpha(1) end)
-  logo:HookScript("OnLeave", function() art:SetAlpha(LOGO_ALPHA) end)
-  UI.Tooltip(logo, "Streambliss",
-    L["A clip recorder for games: press a key and your last moments are saved, ready to share."],
-    clickHint or UI.WEBSITE)
+  local name = UI.Title(logo, 15, C.soft)
+  name:SetPoint("LEFT", 0, 0)
+  name:SetText("BukLasu")
+  logo:SetSize((name:GetStringWidth() or 60) + 2, LOGO_HEIGHT)
+  logo:SetPoint("LEFT", made, "RIGHT", 6, 0)
+  holder:SetSize((made:GetStringWidth() or 44) + 6 + logo:GetWidth(), LOGO_HEIGHT)
+  logo:HookScript("OnEnter", function() UI.Color(name, C.accent) end)
+  logo:HookScript("OnLeave", function() UI.Color(name, C.soft) end)
+  UI.Tooltip(logo, "BukLasu", L["PortalShop V2, made by BukLasu. Based on PortalShop by Streambliss (MIT licence)."])
   if onClick then logo:SetScript("OnClick", onClick) end
   return holder
 end

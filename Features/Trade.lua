@@ -52,6 +52,7 @@ local function credit(name, amount)
     customer.agreedPrice = customer.paid
     ns.Log.Add("trade", customer.name, "", string.format(L["you accepted %s, that is their price"],
       ns.Money.Text(customer.paid)))
+    ns.Messages:Reply(customer, "dealOnce", 300)
   end
   ns.Log.Add("trade", customer.name, "", string.format(L["paid %s"], ns.Money.Text(amount)))
   ns.Session:Earn(amount)
@@ -105,12 +106,13 @@ function Trade:CheckShort()
   if not customer or Customers:HasPaid(customer) then return end
   local offered = ns.TradeMoney() or trade.offered or 0
   if offered <= 0 or offered == trade.warnedAt then return end
-  if Trade.Items(trade.goods) > 0 then return end
-  local price = Customers:Price(customer)
+  local goods = Trade.Items(trade.goods) > 0 and Trade.Value(trade.goods, customer.key) or 0
+  local price = Customers:Price(customer) + goods
   if customer.paid + offered >= price then return end
   trade.warnedAt = offered
-  local view = setmetatable({ paid = customer.paid + offered }, { __index = customer })
-  ns.Messages:Reply(view, "shortTrade", 2)
+  local view = setmetatable({ paid = customer.paid + offered, needed = goods > 0 and price or nil },
+    { __index = customer })
+  ns.Messages:Reply(view, goods > 0 and "shortTogether" or "shortTrade", 2)
 end
 
 function Trade:MoneyChanged()
@@ -128,8 +130,8 @@ function Trade.Items(goods)
   return goods and (goods.water + goods.food) or 0
 end
 
-function Trade.Value(goods)
-  return ns.Conjured.Value(Trade.Items(goods), ns.Supplies:Price())
+function Trade.Value(goods, key)
+  return ns.Conjured.Value(Trade.Items(goods), ns.Supplies:Price(key))
 end
 
 function Trade:TRADE_SHOW()
@@ -140,10 +142,33 @@ function Trade:TRADE_SHOW()
   ns.Changed()
 end
 
+-- A line in Conversations for every trade: went through, or not.
+local function tradeNote(trade, done)
+  if not trade or not trade.name or trade.noted then return end
+  trade.noted = true
+  if not done then
+    ns.Log.Add("trade", trade.name, "", L["trade cancelled, nothing changed hands"])
+    return
+  end
+  local parts = {}
+  local money = trade.offered or 0
+  if money > 0 then parts[#parts + 1] = string.format(L["got %s"], ns.Money.Text(money)) end
+  local goods = trade.goods or {}
+  local gave = {}
+  if (goods.water or 0) > 0 then gave[#gave + 1] = string.format(L["%d water"], goods.water) end
+  if (goods.food or 0) > 0 then gave[#gave + 1] = string.format(L["%d food"], goods.food) end
+  if #gave > 0 then parts[#parts + 1] = string.format(L["gave %s"], table.concat(gave, " + ")) end
+  if #parts == 0 then parts[1] = L["nothing changed hands"] end
+  ns.Log.Add("trade", trade.name, "", string.format(L["trade completed: %s"], table.concat(parts, ", ")))
+end
+
 function Trade:Close()
   local trade = current
   if not trade or trade.closed then return end
   trade.closed = true
+  self:ScheduleTimer(function()
+    if not trade.done then pcall(tradeNote, trade, false) end
+  end, 1.5)
   self:ScheduleTimer(function()
     if current == trade then
       current = nil
@@ -162,10 +187,11 @@ local function saysTradeComplete(...)
 end
 
 local function settle(trade, amount)
+  if not ns.Test.AllowsName(trade.name) then return end
   if trade.name and amount > 0 and ns.Group:Redeem(trade.name, amount) then return end
   local goods = trade.goods
   if trade.name and ns.Supplies:On() and Trade.Items(goods) > 0 then
-    local value = Trade.Value(goods)
+    local value = Trade.Value(goods, ns.Key(trade.name))
     local customer = Customers:Find(ns.Key(trade.name))
     local forGoods = customer and math.max(0, math.min(amount, value)) or math.max(0, amount)
     ns.Supplies:Sold(trade.name, goods, forGoods, value, customer ~= nil)
@@ -179,6 +205,7 @@ function Trade:UI_INFO_MESSAGE(_, ...)
   local trade = current
   if not trade or trade.done or not saysTradeComplete(...) then return end
   trade.done = true
+  pcall(tradeNote, trade, true)
   if trade.offered > 0 then
     settle(trade, trade.offered)
     return
@@ -201,7 +228,7 @@ local function goodsLine(trade, customer)
 end
 
 local function owedFor(trade, customer)
-  local value = Trade.Value(trade.goods)
+  local value = Trade.Value(trade.goods, trade.name and ns.Key(trade.name))
   if customer then return ns.Customers:Owed(customer) + value end
   if value > 0 then return value end
   local order = ns.Supplies:Find(ns.Key(trade.name))

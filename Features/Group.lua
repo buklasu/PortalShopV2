@@ -8,6 +8,7 @@ local Customers = ns.Customers
 
 local TICK_EVERY = 2
 local INVITE_GAP = 20
+local MANUAL_GAP = 3
 local PARTY_SIZE = 5
 local RAID_SIZE = 40
 local MARK_SETTLE = 3
@@ -96,10 +97,12 @@ function Group:Invite(customer, manual)
     return false
   end
   local now = GetTime()
-  if invitedAt[customer.key] and now - invitedAt[customer.key] < INVITE_GAP then return false end
+  local gap = manual and MANUAL_GAP or INVITE_GAP
+  if invitedAt[customer.key] and now - invitedAt[customer.key] < gap then return false end
   invitedAt[customer.key] = now
   Customers:SetStatus(customer, "invited")
   ns.Invite(customer.name)
+  if ns.Chat.WatchInvite then pcall(ns.Chat.WatchInvite, customer) end
   return true
 end
 
@@ -144,6 +147,10 @@ end
 
 function Group:Busy(customer)
   if customer.source == "channel" and not customer.replied then
+    if ns.Chat.RememberBusy then pcall(ns.Chat.RememberBusy, customer) end
+    -- That invite failed: "inv" a moment later gets a new one at once.
+    invitedAt[customer.key] = nil
+    if ns.Supplies:Find(customer.key) then reply(customer, "busyAsk", 120) end
     Customers:Drop(customer, L["already in another group, dropped"])
     return
   end
@@ -177,6 +184,12 @@ function Group:Block(name, reason, city, later)
   if not ns.db.global.blocked[key] then ns.Messages:Farewell(name) end
   ns.db.global.blocked[key] = name
   ns.Reports.Note(key, reason, city)
+  if ns.Test.On() then
+    -- A test block stays here and is lifted when the test ends.
+    local info = ns.Reports.InfoOf(key)
+    if info then info.share = false end
+    ns.Test.NoteBlock(key)
+  end
   ns.Reports.Disallow(key)
   local customer = Customers:Find(key)
   if customer then
@@ -447,7 +460,8 @@ end
 
 function Group:OnPortalOpened(_, key)
   for _, customer in ipairs(Customers:All()) do
-    if customer.status == "paid" and customer.dest == key then
+    local paid = customer.status == "paid" or (customer.status == "joined" and Customers:HasPaid(customer))
+    if paid and customer.dest == key then
       Customers:SetStatus(customer, "ported")
       reply(customer, "open", 60)
     end
@@ -458,9 +472,22 @@ function Group:OnOpenChanged(_, open)
   if not open then pendingKicks = {} end
 end
 
+-- A raid of five or fewer, invites on the way counted, goes back to a party.
+local PARTY_SETTLE = 3
+local partyCheck
+
+function Group:BackToParty()
+  partyCheck = nil
+  if not ns.db.profile.autoRaid or not IsInRaid() or not ns.IsLeader() or InCombatLockdown() then return end
+  -- Never while an invite is out: it would land in a group that changed under it.
+  if openInvites() > 0 or GetNumGroupMembers() > PARTY_SIZE then return end
+  ns.MakeParty()
+end
+
 function Group:GROUP_ROSTER_UPDATE()
   self:UpdateRoster()
   pumpQueue()
+  if IsInRaid() and not partyCheck then partyCheck = self:ScheduleTimer("BackToParty", PARTY_SETTLE) end
 end
 
 function Group:OnEnable()

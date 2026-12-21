@@ -88,6 +88,8 @@ local WHISPERS = {
     L["{goods} for {supplyTotal}, just trade me and I put it in."],
   },
   supplyAdded = { L["I add {goods} for {supplyTotal} too. It goes into the same trade."] },
+  together = { L["{goods} {supplyTotal} + portal to {city} {portalLeft} = {grandTotal} total. Trade me and it all goes in one trade."] },
+  shortTogether = { L["You put in {paid}. Together with the portal it's {grandTotal}, {missing} more please."] },
   supplyOffer = { L["Hi! I have {goods} for {supplyTotal}. Trade me and it goes right in."] },
   supplyAsk = { L["Hi! Conjured {kinds} is {supplyPrice} per stack of 20. How many stacks do you want?"] },
   caught = { L["You took my portal to {city} without paying. Trade me {price} and you're cleared."] },
@@ -96,7 +98,41 @@ local WHISPERS = {
   },
   cleared = { L["Thanks, we're square. You're no longer blocked."] },
   blocked = { L["Sorry, TaxiPortal can no longer offer you its services. Take care!"] },
+  waterPortal = { L["No worries this time! Just so you know for next time: food and water are separate from the portal. The portal is {fullPrice}."] },
+  notFree = { L["Hi! Just so you know, it's not free: a portal is {price}."] },
+  notFreeSupply = { L["Hi! Just so you know, it's not free: food and water are {supplyPrice} per stack of 20."] },
+  dealOnce = { L["Ok, this time it's fine. Next time it's {fullPrice} - sorry, that's just how it works here."] },
   supplyThanks = { L["Thanks! Enjoy your {goods}."] },
+  wuFree = { L["Hi, thank you! Would you like water, food or a mix? Just tell me how many stacks of each."] },
+  wuShort = { L["Hi! A stack of 20 is {stackPrice}, so {amount} is a little short for one. Add {missing} and tell me: water or food?"] },
+  wuExtra = { L["Hi! {amount} gets you {stacks} and {extra} more ({stackPrice} per stack of 20). Water, food or a mix?"] },
+  wuOne = { L["Hi! {amount} gets you one stack of 20. Would you like water or food?"] },
+  wuMany = { L["Hi! {amount} gets you {count} stacks (20 each, {stackPrice} a stack). Water, food or a mix? For example \"{half} water {rest} food\"."] },
+  wuTip = { L["The extra {tip} counts as a tip, thank you!"] },
+  wuAuto = { L["Got {amount}: that's {goods}, putting it in now. Want food or a mix instead? Just say so."] },
+  wuAsk = { L["Hi! Looking for conjured water or food? It's {stackPrice} for a stack of 20. How many stacks of each would you like? For example \"2 water 1 food\"."] },
+  wuReady = { L["Great, {goods} coming right up. That's {total}, accept when you're ready!"] },
+  wuAddMore = { L["Great, {goods} is {total}. Please add {missing} and accept."] },
+  conjureWait = { L["Give me a moment to conjure it."] },
+  helloWater = { L["Hi! Water is {stackPrice} per stack of 20."] },
+  helloFood = { L["Hi! Food is {stackPrice} per stack of 20."] },
+  helloBoth = { L["Hi! Water and food are {stackPrice} per stack of 20."] },
+  askMoreAny = { L["How many more stacks, and of water or food?"] },
+  askMore = { L["How many more stacks of {kind}?"] },
+  askKindTotal = { L["{count} stacks of water or food?"] },
+  askWhat = { L["Do you want water, food or both, and how many stacks?"] },
+  askSplit = { L["How many of the {count} are water and how many food? For example \"{half} water {rest} food\"."] },
+  askBoth = { L["How many stacks of water and how many of food? For example \"2 water 1 food\"."] },
+  askOneOther = { L["How many stacks of {kind}? Want {other} too?"] },
+  askOne = { L["How many stacks of {kind}?"] },
+  orderOffer = { L["Hi! I have {goods} for {total}. Trade me and it goes right in."] },
+  orderSure = { L["Sure, {goods}. That's {total}, trade me and it goes right in."] },
+  noThanksTip = { L["No problem, thank you for the tip!"] },
+  gotStacks = { L["Got it, {stacks}. Water, food or a mix?"] },
+  orderShort = { L["{goods} is {total}. Please add {missing}."] },
+  tradeMore = { L["You put in {amount}, enough for {stacks} more. Want it? Say water or food."] },
+  quickWhere = { L["Where to? {cities}"] },
+  quickPrice = { L["Portals are {price}. Where to? {cities}"] },
 }
 
 local TIP_WHISPERS = {
@@ -113,6 +149,14 @@ local TIP_WHISPERS = {
   },
   supplyAdded = { L["I add {goods} too. It goes into the same trade."] },
   supplyAsk = { L["Hi! Conjured {kinds} is free, tips welcome. How many stacks of 20 do you want?"] },
+  wuAsk = { L["Hi! Looking for conjured water or food? It's free, tips welcome. How many stacks of each would you like?"] },
+  wuReady = { L["Great, {goods} coming right up. Accept when you're ready!"] },
+  helloWater = { L["Hi! Water is free, tips welcome."] },
+  helloFood = { L["Hi! Food is free, tips welcome."] },
+  helloBoth = { L["Hi! Water and food are free, tips welcome."] },
+  orderOffer = { L["Hi! I have {goods} for you, free. Trade me and it goes right in."] },
+  orderSure = { L["Sure, {goods}. Trade me and it goes right in."] },
+  quickPrice = { L["Portals are free, tips welcome. Where to? {cities}"] },
   mineAsk = { L["Hi! I port for free, tips welcome. Want one? Where to? {cities} If you're a group, each of you joins me."] },
   groupDeal = { L["{party} of you: each joins my group and I port you all, tips welcome."] },
 }
@@ -147,6 +191,18 @@ local SPARE = {
   short = true, supplyAdded = true, supplyThanks = true, wrongCity = true, comeHere = true, pickup = true,
   pickupComing = true, caught = true, reported = true, cleared = true, blocked = true,
 }
+
+local NEW_SPARE = {
+  "wuFree", "wuAuto", "wuShort", "wuExtra", "wuOne", "wuMany", "wuTip", "wuAsk", "wuReady", "wuAddMore", "conjureWait",
+  "helloWater", "helloFood", "helloBoth", "askMoreAny", "askMore", "askKindTotal", "askWhat", "askSplit", "askBoth",
+  "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
+  "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
+}
+for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
+for key, lines in pairs(ns.Polish.WHISPERS) do
+  WHISPERS["pl_" .. key] = lines
+  SPARE["pl_" .. key] = true
+end
 
 local ADS_ONE = {
   L["WTS Portal from {where} to {city} - {price}. Whisper me \"inv\" for an instant invite."],
@@ -254,13 +310,19 @@ end
 local function addSupply(out, customer, russian)
   local own = customer.water or customer.food
   local order = (not own and ns.Supplies:Find(customer.key)) or customer
-  local each = ns.Supplies:Price()
-  out.goods = goodsText(order, russian)
+  local each = ns.Supplies:Price(customer.key)
+  local polish = customer.key and ns.Free.Polish(customer.key)
+  out.goods = polish and ns.Polish.Goods(order.water or 0, order.food or 0, order.extra) or goodsText(order, russian)
   out.supplyPrice = priceText(each, russian)
   out.supplies = supplies()
-  out.supplyTotal = priceText(order.extra and ns.Supplies:Value(order) or ns.Supplies:Stacks(order) * each, russian)
+  local value = order.extra and ns.Supplies:Value(order) or ns.Supplies:Stacks(order) * each
+  out.supplyTotal = priceText(value, russian)
+  local left = math.max(0, ns.Customers:Price(customer) - (customer.paid or 0))
+  out.portalLeft = money(left, russian)
+  out.grandTotal = money(customer.needed or left + value, russian)
   local water, food = (order.water or 0) > 0, (order.food or 0) > 0
   out.kinds = water and food and L["water and food"] or food and L["food"] or L["water"]
+  if polish then out.kinds = water and food and "wody i żarcia" or food and "żarcia" or "wody" end
   return out
 end
 
@@ -272,21 +334,25 @@ end
 
 local function values(customer, russian)
   local price = ns.Customers:Price(customer)
+  local free = customer.key and ns.Free.Is(customer.key)
   local reach = ns.Pickup:Menu(customer)
   local where = russian and cityName(ns.Portals:Here(), true) or ns.Portals:Where()
   return addSupply({
-    price = priceText(price, russian),
+    price = free and L["free"] or priceText(price, russian),
     city = cityName(customer.dest, russian) or "",
     cities = ns.Portals:Cities(reach, russian),
-    options = ns.Portals:Choices(reach, russian),
+    options = (customer.key and ns.Free.Polish(customer.key))
+      and (string.gsub(ns.Portals:Choices(reach, russian), " or ", " czy "))
+      or ns.Portals:Choices(reach, russian),
     where = where,
     home = cityName(ns.Pickup:Home(), russian) or ns.Portals:Where(),
     zone = customer.zone or "",
     paid = money(customer.paid, russian),
-    missing = money(price - customer.paid, russian),
+    missing = money((customer.needed or price) - customer.paid, russian),
     mage = customer.mage or "",
     ["until"] = customer.untilText or "",
     party = tostring(customer.party or 1),
+    fullPrice = money(customer.pickup and ns.db.profile.pickupPrice or ns.db.profile.price, russian),
     tip = money(customer.paid and ns.Customers:Tip(customer) or 0, russian),
     partyTotal = money(price * (customer.party or 1), russian),
     partyDeal = money(ns.Customers:Deal(customer), russian),
@@ -314,6 +380,23 @@ end
 
 function Messages:Text(key, russian, hops)
   return custom()[key] or (russian and russianDefault(key, hops)) or self:Default(key, hops)
+end
+
+function Messages:For(key, target, russian, hops)
+  if target and ns.Free.Polish(target) and WHISPERS["pl_" .. key] then return self:Text("pl_" .. key) end
+  if target and ns.Free.Is(target) and TIP_WHISPERS[key] and not custom()[key] then
+    return table.concat(TIP_WHISPERS[key], "\n")
+  end
+  return self:Text(key, russian, hops)
+end
+
+-- One filled line of a whisper, for the player with this key (nil when off).
+function Messages:Line(key, filled, target)
+  if not self:IsOn(key) then return nil end
+  if target and ns.Free.Polish(target) and not self:IsOn("pl_" .. key) then return nil end
+  local line = ns.Templates.Pick(self:For(key, target) or "")
+  if not line or ns.Templates.IsBlank(line) then return nil end
+  return ns.Templates.ChatLine(line, filled or {})
 end
 
 function Messages:Heard(key, text)
@@ -350,16 +433,24 @@ function Messages:Preview(key)
   local first = ns.Portals:First()
   local sample = {
     dest = first and first.key,
-    paid = key == "short" and math.floor(price / 2) or price,
+    paid = key == "together" and 0 or (key == "short" or key == "shortTogether") and math.floor(price / 2) or price,
     zone = L["another zone"],
     water = 2,
     pickup = string.find(key, "^pickup") ~= nil,
     mage = L["another mage"],
     untilText = ns.Reports.Until(time()),
   }
+  local filled = values(sample)
+  local each = ns.db.profile.supplyPrice or 3000
+  local more = {
+    amount = ns.Money.Text(each * 3 + 1000), stacks = L["3 stacks"], extra = "6", count = "3", stackPrice = ns.Money.Text(each),
+    tip = ns.Money.Text(1000), total = ns.Money.Text(each * 3), half = "2", rest = "1", kind = L["water"], other = L["food"],
+  }
+  for name, value in pairs(more) do if filled[name] == nil then filled[name] = value end end
+  if filled.missing == nil or filled.missing == "" then filled.missing = ns.Money.Text(1000) end
   local lines = {}
   for i, line in ipairs(ns.Templates.Lines(self:Text(key))) do
-    lines[i] = ns.Templates.ChatLine(line, values(sample))
+    lines[i] = ns.Templates.ChatLine(line, filled)
   end
   return lines
 end
@@ -423,8 +514,27 @@ function Messages:Reply(customer, template, window)
   repliedAt[id] = now
   local russian = russianKeys[customer.key] and not self:IsCustom(template)
   local hops = customer.pickup == true and ns.Pickup:Way(customer.origin) == "teleport"
-  local line = ns.Templates.Pick(self:Text(template, russian, hops))
+  if ns.Free.Polish(customer.key) and not self:IsOn("pl_" .. template) then return end
+  local line = ns.Templates.Pick(self:For(template, customer.key, russian, hops))
   if line then self:Whisper(customer.name, ns.Templates.ChatLine(line, values(customer, russian))) end
+end
+
+-- Portal and food or water in one: a single sum, so nobody has to add it up.
+-- Told again only when it changes. True when they know the sum; false when
+-- there is nothing to add up, and the usual whisper goes out instead.
+function Messages:Together(customer)
+  if ns.TipsOnly() or ns.Free.Is(customer.key) or not self:IsOn("together") then return false end
+  if ns.Customers:Find(customer.key) ~= customer or not ns.PortalByKey(customer.dest) then return false end
+  if (customer.party or 1) > 1 or customer.status == "payfirst" or ns.Customers:HasPaid(customer) then return false end
+  local order = ns.Supplies:Find(customer.key)
+  if not order or ns.Supplies:Value(order) <= 0 then return false end
+  local told = table.concat({ customer.dest, ns.Customers:Owed(customer), ns.Supplies.Items(order, "water"),
+    ns.Supplies.Items(order, "food") }, ":")
+  if customer.toldTogether ~= told then
+    customer.toldTogether = told
+    self:Reply(customer, "together", 0)
+  end
+  return true
 end
 
 local function pickupLine(ads)
