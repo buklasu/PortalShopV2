@@ -1,0 +1,51 @@
+name: Auto release (BukLasu)
+
+# Every push to main builds PortalShopV2-<tag>.zip and publishes a release
+# that the BukLasu Addons Decky plugin installs on the Steam Deck.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+env:
+  ADDON: PortalShopV2
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag this build
+        run: |
+          version=$(sed -n 's/^## Version: *v\{0,1\}//p' "$ADDON.toc" | tr -d '\r')
+          tag="v${version}-buklasu${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "$ADDON (edited by BukLasu) $tag"
+          git push origin "$tag"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Package
+        run: |
+          zip="$RUNNER_TEMP/$ADDON-$RELEASE_TAG.zip"
+          git archive --format=zip --prefix="$ADDON/" -o "$zip" HEAD
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash .github/scripts/release_notes.sh "$ZIP" "$RELEASE_TAG" "$ADDON" "$RUNNER_TEMP/notes.md"
+          gh release create "$RELEASE_TAG" "$ZIP" --title "PortalShop BukLasu $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest

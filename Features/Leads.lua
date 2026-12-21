@@ -1,0 +1,215 @@
+local _, ns = ...
+
+local L = ns.L
+local Leads = {}
+ns.Leads = Leads
+
+local Customers, Parser, Intent = ns.Customers, ns.Parser, ns.Intent
+
+local OFFER_GAP = 1800
+local DECLINE_QUIET = 1800
+local SUPPLY_PREFIX = "supply:"
+
+local offeredAt, declinedAt = {}, {}
+
+function Leads.Declined(key)
+  declinedAt[key] = GetTime()
+end
+
+local function declinedRecently(key)
+  local at = declinedAt[key]
+  if at and GetTime() - at < DECLINE_QUIET then return true end
+  declinedAt[key] = nil
+  return false
+end
+
+local function reply(customer, template, window)
+  ns.Messages:Reply(customer, template, window)
+end
+
+local function log(sender, message, result)
+  ns.Log.Add("chat", sender, message, result)
+end
+
+local function isMage(msg)
+  return msg.class == "MAGE"
+end
+
+local function routeOf(parsed, msg)
+  local place, origin = ns.Pickup:Place(parsed)
+  local here = place == nil and not msg.nearby and ns.Pickup:ToHere(parsed) and ns.Pickup:Any()
+  return { place = place, origin = origin, pickup = place ~= nil or here }
+end
+
+local function reachable(parsed, route)
+  if route.pickup then return ns.Portals:Known(parsed.dest) ~= nil and parsed.dest ~= parsed.origin end
+  return ns.Pickup:Sells(parsed.dest)
+end
+
+function Leads.IgnoreList()
+  local list = {}
+  for line in string.gmatch(ns.db.profile.ignoreWords or "", "[^\n]+") do
+    local phrase = string.match(line, "^%s*(.-)%s*$")
+    if phrase ~= "" then list[#list + 1] = phrase end
+  end
+  return list
+end
+
+function Leads.IgnoredBy(text)
+  local phrase = Parser.Mentions(text, Leads.IgnoreList())
+  return phrase and string.format(L["ignored: has \"%s\""], phrase) or nil
+end
+
+local function skipReason(parsed, msg, route)
+  if isMage(msg) then return L["ignored: sender is a mage"] end
+  local ignored = Leads.IgnoredBy(msg.text)
+  if ignored then return ignored end
+  if declinedRecently(msg.key) then return L["ignored: declined your invite"] end
+  local place = route.place
+  if place and not ns.Pickup:Ready(route.origin) then return string.format(L["ignored: starts in %s"], place) end
+  if parsed.dest and not reachable(parsed, route) then return L["ignored: city not offered"] end
+  return nil
+end
+
+local function offerTemplate(customer)
+  if customer.dest and ns.Pickup:Unplaced(customer) then return "pickupHomeOffer" end
+  if customer.pickup then return customer.dest and "pickupOffer" or "pickupOfferAny" end
+  return customer.dest and "offer" or "offerAny"
+end
+
+local function approach(customer, key, nearby, sure)
+  local profile = ns.db.profile
+  local now = GetTime()
+  if profile.inviteChat and (sure or nearby) and ns.Portals:CanPort() then
+    ns.Chat.Welcome(customer, customer.dest and "set" or "none")
+    return L["invited"]
+  end
+  if ns.Portals:Paused() or ns.Pickup:OnTrip() then
+    customer.offerWaits, customer.nearby, customer.sure = true, nearby, sure
+    if ns.Pickup:OnTrip() then return L["listed, offer waits: you are on a pickup"] end
+    return L["listed, offer waits: a portal is open"]
+  end
+  local due = not offeredAt[key] or now - offeredAt[key] > OFFER_GAP
+  local template = offerTemplate(customer)
+  local offers = profile.autoOffer and not profile.quiet and ns.Messages:IsOn(template)
+  if offers and ns.Portals:CanPort() and due then
+    offeredAt[key] = now
+    customer.offered = true
+    reply(customer, template, OFFER_GAP)
+    return L["offer sent"]
+  end
+  return L["listed"]
+end
+
+local function take(request)
+  local key, sender, message = request.key, request.sender, request.message
+  if not ns.Session:IsOpen() or Customers:Find(key) then return end
+  local customer = Customers:Add(sender, "channel", request.class)
+  customer.said, customer.saidIn = message, request.where
+  if request.pickup then ns.Pickup:Mark(customer, request.place, request.origin) end
+  customer.dest = request.dest or customer.dest
+  if request.supply and ns.Supplies:On() then ns.Supplies:Add(sender, "channel", request.class, request.supply) end
+  log(sender, message, ns.Chat.OutcomeText(approach(customer, key, request.nearby, request.sure), customer))
+  ns.Changed()
+end
+
+local function inStock(order)
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    if order[kind] and ns.Stock.Count(ns.Conjure.Promise(order, kind)) > 0 then return true end
+  end
+  return false
+end
+
+local function offerSupply(order, key)
+  local profile = ns.db.profile
+  if not inStock(order) then return L["listed, none in your bags"] end
+  local id, now = SUPPLY_PREFIX .. key, GetTime()
+  local offers = profile.autoOffer and not profile.quiet and ns.Messages:IsOn("supplyOffer")
+  if not offers or (offeredAt[id] and now - offeredAt[id] <= OFFER_GAP) then
+    return L["listed"]
+  end
+  offeredAt[id] = now
+  order.offered = true
+  if ns.WalkUp then ns.WalkUp.Talk(order, order.said, true) else reply(order, "supplyOffer", OFFER_GAP) end
+  return L["offer sent"]
+end
+
+local function takeSupply(request)
+  local key, sender, message = request.key, request.sender, request.message
+  if not ns.Session:IsOpen() or not ns.Supplies:On() or ns.Supplies:Find(key) then return end
+  local order = ns.Supplies:Add(sender, "channel", request.class, request.supply)
+  if not order then return end
+  order.said, order.saidIn = message, request.where
+  log(sender, message, offerSupply(order, key))
+  ns.Changed()
+end
+
+local function supplyRequest(parsed, msg)
+  local ignored = Leads.IgnoredBy(msg.text)
+  local kept, off = ns.Supplies:Keep(parsed.supply)
+  if isMage(msg) then
+    log(msg.sender, msg.text, L["ignored: sender is a mage"])
+  elseif ignored then
+    log(msg.sender, msg.text, ignored)
+  elseif not ns.Supplies:On() then
+    log(msg.sender, msg.text, L["ignored: food and water are off"])
+  elseif not kept then
+    log(msg.sender, msg.text, ns.Supplies.OffText(off))
+  elseif not ns.Supplies:Find(msg.key) then
+    takeSupply({
+      message = msg.text, sender = msg.sender, key = msg.key, supply = parsed.supply, class = msg.class,
+      where = msg.where,
+    })
+  end
+end
+
+local function portalRequest(parsed, msg, sure)
+  local route = routeOf(parsed, msg)
+  local skip = skipReason(parsed, msg, route)
+  if skip then
+    log(msg.sender, msg.text, skip)
+    return
+  end
+  local named = parsed.origin ~= nil or parsed.town ~= nil
+  take({
+    message = msg.text, sender = msg.sender, key = msg.key, dest = parsed.dest, class = msg.class,
+    nearby = msg.nearby or (named and not route.place), supply = parsed.supply, pickup = route.pickup,
+    place = route.place, origin = route.origin, sure = sure, where = msg.where,
+  })
+end
+
+function Leads:SendWaiting()
+  if not ns.Session:IsOpen() or ns.Portals:Paused() or ns.Pickup:OnTrip() then return end
+  for _, customer in ipairs(Customers:All()) do
+    if customer.offerWaits and customer.status == "lead" and not customer.demo then
+      customer.offerWaits = nil
+      if customer.pickup and not ns.Pickup:Can(customer) then
+        Customers:Drop(customer, L["no way to pick them up, dropped"])
+      else
+        local outcome = approach(customer, customer.key, customer.nearby, customer.sure)
+        log(customer.name, "", ns.Chat.OutcomeText(outcome, customer))
+      end
+      ns.Changed()
+    end
+  end
+end
+
+function Leads:OnPublic(msg)
+  local portals = ns.Portals:Any()
+  local known = portals and Customers:Find(msg.key)
+  if known then
+    if known.status ~= "lead" then ns.Chat:OnCustomerChat(known, msg, "chat") end
+    return
+  end
+  if not ns.db.profile.readChannels or msg.watched == false then return end
+  local parsed = Parser.Parse(msg.text)
+  local kind, reason, sure = Intent.Portal(parsed, ns.Sellers.Names())
+  if kind == Intent.SELL then ns.Sellers.Seen(msg) end
+  if portals and kind == Intent.BUY then
+    portalRequest(parsed, msg, sure)
+  elseif Intent.Supply(parsed) == Intent.SUPPLY then
+    supplyRequest(parsed, msg)
+  elseif portals and (parsed.portal or (parsed.mage and kind ~= Intent.GROUP)) then
+    log(msg.sender, msg.text, string.format(L["ignored: %s"], reason))
+  end
+end

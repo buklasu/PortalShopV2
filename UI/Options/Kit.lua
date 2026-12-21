@@ -1,0 +1,212 @@
+local _, ns = ...
+
+local L = ns.L
+local UI = ns.UI
+local C = UI.C
+local Settings = UI.Settings
+
+local Kit = {}
+UI.OptionsKit = Kit
+
+Kit.WIDTH = ns.Hub.BODY_WIDTH
+Kit.PAD = 24
+Kit.GAP = 32
+Kit.EDGE = 14
+Kit.COLUMN = (Kit.WIDTH - Kit.PAD * 2 - Kit.GAP) / 2
+Kit.LEFT = Kit.PAD
+Kit.RIGHT = Kit.PAD + Kit.COLUMN + Kit.GAP
+Kit.TOP = 8
+Kit.FIELD_HEIGHT = 30
+Kit.SWITCH_HEIGHT = 30
+Kit.SECTION_GAP = 12
+Kit.EXTRAS = {}
+
+local HEADING_HEIGHT = 24
+local CARD_INSET = Kit.PAD - Kit.EDGE
+local CARD_TOP = 8
+local CARD_BOTTOM = 6
+local PICKER_PAD = 14
+local PICKER_WIDTH = Kit.COLUMN + 28
+local PICKER_NOTE_TOP = 44
+local PICKER_LIST_TOP = 84
+
+local refreshers = {}
+local pickers = {}
+
+function Kit.Profile()
+  return ns.db.profile
+end
+
+function Kit.OnRefresh(show)
+  refreshers[#refreshers + 1] = show
+  return show
+end
+
+function Kit.RefreshAll()
+  for _, show in ipairs(refreshers) do show() end
+end
+
+function Kit.Field(parent, x, y, width, read, write, color)
+  local box = UI.Field(parent, width, Kit.FIELD_HEIGHT, color)
+  box:SetPoint("TOPLEFT", x, -y)
+  local function show()
+    box:SetText(read())
+    box:SetCursorPosition(0)
+  end
+  local function commit()
+    write(box:GetText())
+    show()
+    Settings.Changed()
+  end
+  box:SetScript("OnEnterPressed", function(self)
+    commit()
+    self:ClearFocus()
+  end)
+  box:HookScript("OnEditFocusLost", commit)
+  box:SetScript("OnEscapePressed", function(self)
+    show()
+    self:ClearFocus()
+  end)
+  Kit.OnRefresh(function() if not box:HasFocus() then show() end end)
+  return box
+end
+
+local Column = {}
+Column.__index = Column
+
+function Kit.Column(parent, x, y)
+  return setmetatable({ parent = parent, x = x, y = y }, Column)
+end
+
+function Column:Take(height)
+  local y = self.y
+  self.y = self.y + height
+  return y
+end
+
+function Column:Caption(text, color, width)
+  local line = UI.Label(self.parent, 13, color or C.dim)
+  line:SetPoint("TOPLEFT", self.x, -self.y)
+  line:SetText(text)
+  if width then UI.Wrapped(line, width) end
+  return line
+end
+
+function Column:Heading(text)
+  local line = UI.Title(self.parent, 12, C.accent)
+  line:SetPoint("TOPLEFT", self.x, -(self:Take(HEADING_HEIGHT) + 2))
+  line:SetText(UI.Upper(text))
+end
+
+function Column:Switch(entry)
+  local button = UI.Switch(self.parent, Kit.COLUMN + 12, Kit.SWITCH_HEIGHT, entry.text, entry.hint)
+  button:SetPoint("TOPLEFT", self.x - 6, -self:Take(Kit.SWITCH_HEIGHT))
+  Kit.OnRefresh(function() button.Set(Settings.IsOn(entry)) end)
+  button:SetScript("OnClick", function() Settings.Turn(entry, not Settings.IsOn(entry)) end)
+  local extra = entry.key and Kit.EXTRAS[entry.key]
+  if extra then extra(button) end
+end
+
+local function pickerRow(picker, spec, index)
+  local row = { button = UI.Switch(picker, PICKER_WIDTH - PICKER_PAD * 2 + 12, Kit.SWITCH_HEIGHT, "", nil,
+    spec.row .. index) }
+  row.button:SetScript("OnClick", function()
+    spec.turn(row.item, not row.item.on)
+    Settings.Changed()
+  end)
+  UI.Tooltip(row.button, function() return not row.item.here and row.item.name or nil end,
+    L["Not available where you are. Your pick still counts once it is."])
+  return row
+end
+
+local function buildPicker(spec, button, parent)
+  local picker = CreateFrame("Frame", spec.frame, parent)
+  picker:SetFrameStrata("DIALOG")
+  picker:EnableMouse(true)
+  UI.Window(picker)
+  if spec.place then spec.place(picker, button) else picker:SetPoint("TOPLEFT", button, "BOTTOMLEFT", -8, -4) end
+  UI.Header(picker, spec.title, function() picker:Hide() end, { size = 16 })
+  local note = UI.Label(picker, 13, C.dim)
+  note:SetPoint("TOPLEFT", PICKER_PAD, -PICKER_NOTE_TOP)
+  UI.Wrapped(note, PICKER_WIDTH - PICKER_PAD * 2)
+  note:SetText(spec.note)
+  picker.empty = UI.Label(picker, 13, C.soft)
+  picker.empty:SetPoint("TOPLEFT", PICKER_PAD, -(PICKER_LIST_TOP + 4))
+  picker.empty:SetText(L["You are in no channel right now."])
+  parent:HookScript("OnHide", function() picker:Hide() end)
+  picker:Hide()
+  return picker
+end
+
+local function fillPicker(picker, spec, rows)
+  local y = PICKER_LIST_TOP
+  local items = spec.items()
+  for i, item in ipairs(items) do
+    local row = rows[i] or pickerRow(picker, spec, i)
+    rows[i] = row
+    row.item = item
+    row.button:ClearAllPoints()
+    row.button:SetPoint("TOPLEFT", PICKER_PAD - 6, -y)
+    row.button.line:SetText(item.label)
+    row.button.Set(item.on, not item.here)
+    row.button:Show()
+    y = y + Kit.SWITCH_HEIGHT
+  end
+  for i = #items + 1, #rows do rows[i].button:Hide() end
+  picker.empty:SetShown(#items == 0)
+  if #items == 0 then y = y + 24 end
+  picker:SetSize(PICKER_WIDTH, y + PICKER_PAD)
+end
+
+function Column:Picker(spec)
+  local parent = self.parent
+  local button = CreateFrame("Button", spec.frame .. "Button", parent)
+  button:SetSize(Kit.COLUMN + 12, Kit.SWITCH_HEIGHT)
+  button:SetPoint("TOPLEFT", self.x - 6, -self:Take(Kit.SWITCH_HEIGHT))
+  button.bg = UI.Box(button)
+  UI.Hover(button, button.bg, C.surface, C.surface, 0, 1)
+  local line = UI.Label(button, 14, C.text)
+  line:SetPoint("TOPLEFT", 6, -8)
+  line:SetText(spec.text)
+  local summary = UI.Label(button, 14, C.accent, nil, "RIGHT")
+  summary:SetPoint("TOPRIGHT", -10, -8)
+  summary:SetWidth(Kit.COLUMN - 70)
+  local picker, rows = nil, {}
+  local function show()
+    summary:SetText(spec.summary() .. "  >")
+    if picker and picker:IsShown() then fillPicker(picker, spec, rows) end
+  end
+  button:SetScript("OnClick", function()
+    picker = picker or buildPicker(spec, button, parent)
+    picker:SetShown(not picker:IsShown())
+    show()
+  end)
+  UI.Tooltip(button, spec.title, spec.hint)
+  pickers[#pickers + 1] = Kit.OnRefresh(show)
+end
+
+function Kit.ChannelsChanged()
+  for _, show in ipairs(pickers) do show() end
+end
+
+function Column:Card(title, fill)
+  local card = CreateFrame("Frame", nil, self.parent)
+  card:SetPoint("TOPLEFT", self.x - CARD_INSET, -self.y)
+  card:SetWidth(Kit.COLUMN + CARD_INSET * 2)
+  UI.Card(card)
+  local inner = Kit.Column(card, CARD_INSET, CARD_TOP)
+  inner:Heading(title)
+  fill(inner)
+  local height = inner.y + CARD_BOTTOM
+  card:SetHeight(height)
+  self:Take(height + Kit.SECTION_GAP)
+  return card
+end
+
+function Column:Section(title, entries)
+  return self:Card(title, function(inner)
+    for _, entry in ipairs(entries) do
+      if entry.build then entry.build(inner) else inner:Switch(entry) end
+    end
+  end)
+end
