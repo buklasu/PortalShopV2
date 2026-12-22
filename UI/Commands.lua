@@ -71,8 +71,7 @@ end
 
 local function unblock(name)
   if name == "" then return printHelp() end
-  ns.Freeload.Pardon(name)
-  ns.Print(string.format(L["%s is no longer blocked."], name))
+  if ns.Freeload.Pardon(name) then ns.Print(string.format(L["%s is no longer blocked."], name)) end
 end
 
 local function keep(rest)

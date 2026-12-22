@@ -132,6 +132,11 @@ function Group:ThankTip(customer)
 end
 
 function Group:Thank(customer)
+  if Customers:Spare(customer) > 0 then
+    reply(customer, "paidPlaces", 60)
+    if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then Customers:SetStatus(customer, "ported") end
+    return ns.Changed()
+  end
   local tip = not ns.TipsOnly() and customer.dest and not customer.tipThanked and Customers:Tip(customer) > 0
   if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then
     Customers:SetStatus(customer, "ported")
@@ -180,7 +185,8 @@ function Group:Engage(customer)
   ns.Changed()
 end
 
-function Group:Block(name, reason, city, later)
+function Group:Block(name, reason, city, later, byAddon)
+  ns.Log.Add("group", name, "", byAddon and L["blocked by the addon"] or L["blocked by you"])
   local key = ns.Key(name)
   if not ns.db.global.blocked[key] then ns.Messages:Farewell(name) end
   ns.db.global.blocked[key] = name

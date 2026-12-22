@@ -269,6 +269,8 @@ local STATUS = {
       return L["Ready"], C.good
     end
     if not customer.dest then return L["Paid, needs a city"], C.gold end
+    local spare = Customers:Spare(customer)
+    if spare > 0 then return string.format(spare == 1 and L["Paid, %d place left"] or L["Paid, %d places left"], spare), C.gold end
     local tip = Customers:Tip(customer)
     if tip > 0 then return string.format(L["Paid +%s tip"], UI.Coins(tip)), C.good end
     return L["Paid"], C.good
@@ -379,6 +381,7 @@ end
 
 local function subText(customer)
   if ns.Reports.Count(customer.key) > 0 then return L["Reported by other mages"], C.bad end
+  if customer.with then return string.format(L["With %s"], ns.Templates.FirstName(customer.with)), C.accent end
   local entry = ns.Regulars:Get(customer.key)
   if entry and (entry.left or 0) > 0 then
     return string.format(L["Left before paying %s"], timesText(entry.left)), C.gold

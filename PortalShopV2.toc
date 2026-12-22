@@ -119,6 +119,7 @@ UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua
 UI\TalkPanel.lua
+UI\History.lua
 UI\TavernPanel.lua
 UI\TestPanel.lua
 UI\Hub.lua

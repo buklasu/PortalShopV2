@@ -396,6 +396,10 @@ local function answerInvite(sender)
   if not known and ns.Supplies:Find(key) then return ns.Help.TellOwnParty(sender, false) end
   local customer = known or Customers:Add(sender, "invite")
   if customer.unit then return end
+  if not Customers:HasPaid(customer) and (customer.dest or ns.Help.CityOf(key)) then
+    customer.dest = customer.dest or ns.Help.CityOf(key)
+    return ns.Help.TellOwnParty(sender, true)
+  end
   if ns.Group:MustPayFirst(customer) then return ns.Group:AskPayFirst(customer) end
   if ns.db.profile.askBeforeInvite ~= false and not known then
     customer.asked, customer.fromInvite = true, true
@@ -502,6 +506,8 @@ end
 local REQUEST_GAP = 10
 local requestedAt = {}
 
+local suggestedBy = {}
+
 local function pendingRequests()
   local list = {}
   local info = C_PartyInfo
@@ -510,7 +516,11 @@ local function pendingRequests()
   if not ok or not guid or ns.IsSecret(guid) then return list end
   local okInfo, _, name = pcall(info.GetInviteConfirmationInfo, guid)
   name = okInfo and ns.Text(name) or nil
-  if name then list[#list + 1] = name end
+  if name then
+    list[#list + 1] = name
+    local okBy, _, by = pcall(info.GetInviteReferralInfo or function() end, guid)
+    suggestedBy[ns.Key(name)] = okBy and ns.Text(by) or nil
+  end
   return list
 end
 
@@ -523,6 +533,7 @@ function Chat.JoinRequest(sender)
   requestedAt[key] = now
   if ns.Group:IsBlocked(key) then return ns.Group:TellBlocked(sender, key) end
   if ns.Group:Has(key) then return end
+  if suggestedBy[key] and ns.Help.Suggested(sender, suggestedBy[key]) then return end
   local customer = Customers:Find(key)
   if customer and (Customers:HasPaid(customer) or customer.dest or customer.status ~= "lead" or not customer.fromInvite) then
     -- While their request waits, an invite from you goes nowhere: the

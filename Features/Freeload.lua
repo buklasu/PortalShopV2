@@ -51,12 +51,13 @@ local function catch(watch)
   -- An unpaid order and a free portal: blocked like anyone else.
   if ns.Supplies.PaidFor(customer.key) and not toldBefore(customer.key) then return tellSeparate(watch) end
   ns.Log.Add("portal", customer.name, portal.name, L["took the portal without paying"])
-  ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
+  ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true, true)
   ns.addon:SendMessage(ns.CAUGHT, customer, portal, ns.Customers:Price(customer))
   local text = L["%s took your portal to %s without paying. Blocked. Click here to undo."]
   ns.Notify(string.format(text, customer.name, portal.name), "bad", NOTICE_SECONDS, function()
-    Freeload.Pardon(customer.name)
-    ns.Notify(string.format(L["%s is no longer blocked."], customer.name), "info")
+    if Freeload.Pardon(customer.name) then
+      ns.Notify(string.format(L["%s is no longer blocked."], customer.name), "info")
+    end
   end)
 end
 
@@ -284,8 +285,25 @@ function Freeload.Pardon(name)
   local key = ns.Key(name)
   local info = ns.Reports.InfoOf(key)
   local mistake = ns.db.global.blocked[key] ~= nil and info ~= nil and info.reason == ns.Reports.UNPAID
+  -- An apology is in it: what happened first, and you decide there.
+  if mistake then
+    ns.History:Open(ns.db.global.blocked[key])
+    return false
+  end
   ns.Group:Unblock(name)
-  if mistake then Freeload.Sorry(name) end
+  return true
+end
+
+-- Decided in the history window.
+function Freeload.Forgive(name, sorry)
+  ns.Group:Unblock(name)
+  ns.Log.Add("group", name, "", sorry and L["unblocked, apology sent"] or L["unblocked, no apology"])
+  ns.Notify(string.format(L["%s is no longer blocked."], name), "info")
+  if sorry then
+    Freeload.Sorry(name)
+    local letter = letterFor(ns.Key(name))
+    if mailOpen and letter then Freeload.Letter(name) end
+  end
 end
 
 function Freeload:CHAT_MSG_SYSTEM(_, message)
@@ -314,11 +332,27 @@ local function fillLetter(letter)
   end
   ns.Print("Letter to " .. letter.name .. " is ready. " .. (letter.water and "No silver needed, just click Send."
     or "Put in 50 silver and click Send."))
+  ns.History:Open(letter.name, true)
 end
 
 local function tryFill(letter)
   local ok, problem = pcall(fillLetter, letter)
   if not ok then ns.Print("The letter could not be filled in: " .. tostring(problem)) end
+end
+
+-- "No letter" in the history window: this one is dropped, the mail emptied.
+function Freeload.NoLetter(name)
+  dropLetter(ns.Key(name))
+  if mailOpen then
+    if SendMailNameEditBox then SendMailNameEditBox:SetText("") end
+    if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText("") end
+    if MailEditBox and MailEditBox.SetInputText then
+      MailEditBox:SetInputText("")
+    elseif SendMailBodyEditBox then
+      SendMailBodyEditBox:SetText("")
+    end
+  end
+  ns.Print("No letter to " .. name .. ".")
 end
 
 -- /pshop2 sorry: the next letter; sorry skip: none for the one who is next;
@@ -354,6 +388,7 @@ end
 
 function Freeload:MAIL_CLOSED()
   mailOpen = false
+  ns.History:MailClosed()
 end
 
 function Freeload:MAIL_SEND_SUCCESS()

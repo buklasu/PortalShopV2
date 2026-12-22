@@ -83,6 +83,126 @@ function Help.WantsLower(text)
   return has(lowered(text), LOWER)
 end
 
+local function target(msg)
+  local customer = ns.Customers:Find(msg.key)
+  return customer or { key = msg.key, name = msg.sender, paid = 0 }
+end
+
+-- The city they named, kept when the invite failed. It changes when they name another.
+local CITY_FOR = 900
+local cities = {}
+local KNOWN = { ask = "quote", askHeld = "quoteHeld", which = "quote", askPaid = "thanks", mineAsk = "quote" }
+
+function Help.KeepCity(customer)
+  cities[customer.key] = { dest = customer.dest, at = GetTime() }
+end
+
+function Help.CityOf(key)
+  local kept = key and cities[key]
+  return kept and GetTime() - kept.at < CITY_FOR and kept.dest or nil
+end
+
+-- About to ask "where to?" someone who already said it: use that instead.
+function Help.NoNeedToAsk(customer, template)
+  if not KNOWN[template] or customer.dest or ns.Customers:Find(customer.key) ~= customer then return template end
+  local dest = Help.CityOf(customer.key)
+  if not dest or not ns.PortalByKey(dest) then return template end
+  customer.dest, customer.asked, customer.unclear = dest, nil, nil
+  ns.Log.Add("group", customer.name, "", string.format(L["still %s, as they said before"], ns.PortalByKey(dest).name))
+  return KNOWN[template]
+end
+
+-- Friends: who suggested whom, who pays for whom ---------------------------------------
+
+local LEADER = {
+  "give me lead", "give lead", "pass lead", "gimme lead", "me leader", "me lead%f[%A]", "make me lead", "need lead", "can i have lead", "can i get lead",
+  "lead pls", "leader pls", "lead plz", "promote me", "daj lider", "daj mi lider", "daj leada", "daj lead", "lidera",
+}
+local FOR_ALL = {
+  "pay for us", "pay for both", "pay for all", "pay for my friend", "pay for him", "pay for her", "paying for", "i pay for", "for me and my",
+  "for the both", "me and my friend", "me and a friend", "my friend too", "place za", "zaplace za", "zapłacę za", "za nas dwoch", "za kolege", "za kolegę",
+}
+local FRIEND = { "my friend", "my buddy", "my mate", "my gf", "my bf", "my brother", "kolega", "kolege", "kolegę", "kumpel", "kumpla", "ziomek" }
+local YES = { "^%s*yes", "^%s*y%s*$", "^%s*ye[psa]?h?%f[%A]", "^%s*yup", "^%s*ya%f[%A]", "^%s*si%s*$", "^%s*tak", "^%s*no tak", "^%s*jo%s*$" }
+
+local function payerWithPlace(except)
+  for _, customer in ipairs(ns.Customers:All()) do
+    if customer ~= except and not customer.demo and ns.Customers:Spare(customer) > 0 then return customer end
+  end
+  return nil
+end
+
+-- The game shows you "X suggests Y": X is with you, so Y is their friend.
+function Help.Suggested(sender, by)
+  local payer = ns.Customers:Find(ns.Key(by))
+  if not payer or not ns.Group:Has(payer.key) then return false end
+  local friend = ns.Customers:Find(ns.Key(sender)) or ns.Customers:Add(sender, "invite")
+  friend.with, friend.dest = payer.name, friend.dest or payer.dest
+  payer.party = math.max(payer.party or 1, 2)
+  ns.Log.Add("invite", sender, "", string.format(L["suggested by %s"], payer.name))
+  ns.Notify(string.format(L["%s suggests %s. Click Accept on the request."], payer.name, sender), "good", 15)
+  ns.Customers:GivePlace(payer, friend)
+  ns.Changed()
+  return true
+end
+
+-- A new one turns up while someone in your group has a paid place left.
+function Help.AskWith()
+  for _, customer in ipairs(ns.Customers:All()) do
+    if not customer.demo and not customer.with and not customer.withAsked and customer.paid <= 0
+      and (customer.status == "lead" or customer.status == "invited" or customer.status == "joined") then
+      local payer = payerWithPlace(customer)
+      if not payer then return end
+      customer.withAsked, customer.there = GetTime(), ns.Templates.FirstName(payer.name)
+      ns.Messages:Reply(customer, "withWho", 300)
+    end
+  end
+end
+
+local function friends(msg)
+  local text = lowered(msg.text)
+  local customer = ns.Customers:Find(msg.key)
+  if has(text, LEADER) then
+    if customer and customer.party == nil then customer.party = 2 end
+    ns.Messages:Reply(target(msg), "noLeader", ASK_AGAIN)
+    ns.Log.Add("whisper", msg.sender, msg.text, L["asked for the leader, told no"])
+    return true
+  end
+  if not customer then
+    -- The friend was told to whisper "inv": let him in and ask who he is with.
+    local payer = payerWithPlace(nil)
+    local first = payer and lowered(ns.Templates.FirstName(payer.name))
+    local named = first and #first > 2 and string.find(text, first, 1, true) ~= nil
+    if not payer or not (named or string.find(text, "%f[%a]inv") or string.find(text, "zapro", 1, true)) then return false end
+    if ns.Parser.Parse(msg.text).dest or ns.Group:IsBlocked(msg.key) then return false end
+    customer = ns.Customers:Add(msg.sender, "whisper", msg.class)
+    customer.dest = payer.dest
+    ns.Log.Add("whisper", msg.sender, msg.text, string.format(L["maybe with %s"], payer.name))
+    if named then ns.Customers:GivePlace(payer, customer) end
+    if not ns.Group:Has(msg.key) then ns.Group:Invite(customer, true) end
+    ns.Changed()
+    return true
+  end
+  if customer.paid <= 0 and not customer.with then
+    local payer = payerWithPlace(customer)
+    local first = payer and lowered(ns.Templates.FirstName(payer.name))
+    local named = first and #first > 2 and string.find(text, first, 1, true) ~= nil
+    if payer and (named or customer.withAsked and has(text, YES)) then
+      ns.Log.Add("whisper", msg.sender, msg.text, string.format(L["with %s"], payer.name))
+      return ns.Customers:GivePlace(payer, customer)
+    end
+  end
+  if has(text, FOR_ALL) then
+    customer.party = math.max(customer.party or 1, 2)
+    if not ns.Customers:HasPaid(customer) then ns.Messages:Reply(customer, "payAll", ASK_AGAIN) end
+    ns.Log.Add("whisper", msg.sender, msg.text, L["pays for friends too"])
+    ns.Changed()
+    return customer.dest ~= nil and ns.Group:Has(customer.key)
+  end
+  if has(text, FRIEND) then customer.party = math.max(customer.party or 1, 2) end
+  return false
+end
+
 -- Their own group, or yours: you never go to theirs ----------------------------------
 
 local OWN_GROUP = {
@@ -136,8 +256,10 @@ function Help.TellOwnParty(name, portal)
   local key = ns.Key(name)
   if Help.Grouped(key) then return end
   grouped[key] = GetTime()
-  ns.Messages:Reply(ns.Customers:Find(key) or { key = key, name = name, paid = 0 },
-    portal and "ownPartyPortal" or "ownParty", PIN_AGAIN)
+  local known = ns.Customers:Find(key)
+  if known and portal and not known.dest then known.dest = Help.CityOf(key) end
+  ns.Messages:Reply(known or { key = key, name = name, paid = 0 },
+    portal and (known and known.dest and "ownPartyCity" or "ownPartyPortal") or "ownParty", PIN_AGAIN)
   Help.Pin(name)
   ns.Log.Add("invite", name, "", L["in their own group, told where you are"])
 end
@@ -223,6 +345,7 @@ end
 -- Someone who paid turns up in another of your cities than the one they paid for.
 function Help:Look()
   self:TwoPortals()
+  Help.AskWith()
   local units
   local function unitOf(key)
     if not units then
@@ -303,11 +426,6 @@ end
 
 -- Answers -------------------------------------------------------------------------------
 
-local function target(msg)
-  local customer = ns.Customers:Find(msg.key)
-  return customer or { key = msg.key, name = msg.sender, paid = 0 }
-end
-
 -- True when the message is dealt with and nothing else should read it.
 function Help:Answer(msg)
   local entry = Help.Went(msg.key)
@@ -330,6 +448,7 @@ function Help:Answer(msg)
     ns.Log.Add("whisper", msg.sender, msg.text, L["wrong portal, explained"])
     return true
   end
+  if friends(msg) then return true end
   local owed = saysPaid(msg.text) and Help.Owed(msg.key)
   if owed then
     giveBack(msg, owed)

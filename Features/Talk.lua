@@ -103,7 +103,7 @@ function Talk.Add(name, who, text, via)
   if not name or name == "" or not text or text == "" then return end
   local talk = open(name)
   local lines = talk.lines
-  local line = { at = date(CLOCK), who = who, text = text, via = via, stamp = GetTime() }
+  local line = { at = date(CLOCK), who = who, text = text, via = via, stamp = GetTime(), t = time() }
   -- The chat line that started it is logged a moment after the answer went
   -- out: it goes in before that answer.
   local at = #lines + 1
@@ -153,14 +153,67 @@ function Talk.Unread()
   return total
 end
 
-function Talk.Forget(key)
+-- Cleared from the list, not gone: kept two days, longer while they are blocked.
+local KEEP_SECONDS = 2 * 86400
+local KEEP_LINES = 400
+
+local function archive()
+  local global = ns.db.global
+  global.talkOld = global.talkOld or {}
+  return global.talkOld
+end
+
+local function shelve(key)
+  local talk = store()[key]
+  if not talk then return end
+  local old = archive()[key] or { key = key, name = talk.name, lines = {} }
+  for _, line in ipairs(talk.lines) do old.lines[#old.lines + 1] = line end
+  while #old.lines > KEEP_LINES do table.remove(old.lines, 1) end
+  old.last = talk.last or time()
+  archive()[key] = old
   store()[key] = nil
+end
+
+local function pruneOld()
+  for key, old in pairs(archive()) do
+    if time() - (old.last or 0) > KEEP_SECONDS and not ns.db.global.blocked[key] then archive()[key] = nil end
+  end
+end
+
+function Talk.Forget(key)
+  shelve(key)
+  pruneOld()
   changed()
 end
 
 function Talk.Clear()
-  ns.db.global.talk = {}
+  local keys = {}
+  for key in pairs(store()) do keys[#keys + 1] = key end
+  for _, key in ipairs(keys) do shelve(key) end
+  pruneOld()
   changed()
+end
+
+-- Everything known about one player: the cleared part first, then the list's.
+function Talk.History(key)
+  local lines = {}
+  local old, now = archive()[key], Talk.Get(key)
+  for _, line in ipairs(old and old.lines or {}) do lines[#lines + 1] = line end
+  for _, line in ipairs(now and now.lines or {}) do lines[#lines + 1] = line end
+  if #lines > 0 then return lines end
+  -- Cleared before it was kept: what the log still has.
+  for _, entry in ipairs(ns.Log.Entries()) do
+    if entry.from and ns.Key(entry.from) == key then
+      local at = string.sub(entry.at or "", 1, 5)
+      if entry.where ~= "portal" and entry.text and entry.text ~= "" then
+        lines[#lines + 1] = { at = at, t = entry.stamp, who = "them", text = entry.text }
+      end
+      if entry.result and entry.result ~= "" and not string.find(entry.result, "^ignored") and entry.result ~= "none" then
+        lines[#lines + 1] = { at = at, t = entry.stamp, who = "event", text = entry.result }
+      end
+    end
+  end
+  return lines
 end
 
 function Talk.Pin(key, on)
@@ -221,7 +274,14 @@ local function noteLog(where, sender, message, result)
   elseif where == "group" and message and message ~= "" and not Talk.Has(key) then
     return
   end
-  if Talk.Has(key) and result and result ~= "" then Talk.Add(sender, "event", result) end
+  if not result or result == "" then return end
+  if Talk.Has(key) then
+    Talk.Add(sender, "event", result)
+  elseif archive()[key] then
+    local lines = archive()[key].lines
+    lines[#lines + 1] = { at = date(CLOCK), who = "event", text = result, t = time() }
+    archive()[key].last = time()
+  end
 end
 
 function ns.Log.Add(where, sender, message, result)

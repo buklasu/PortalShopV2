@@ -1,5 +1,6 @@
 local _, ns = ...
 
+local L = ns.L
 local Customers = {}
 ns.Customers = Customers
 
@@ -32,6 +33,7 @@ end
 
 function Customers:Drop(customer, why)
   if why and not customer.demo and byKey[customer.key] == customer then ns.Log.Add("group", customer.name, "", why) end
+  if not customer.demo and customer.dest and customer.paid <= 0 then ns.Help.KeepCity(customer) end
   byKey[customer.key] = nil
   for i = #queue, 1, -1 do
     if queue[i] == customer then table.remove(queue, i) end
@@ -65,7 +67,7 @@ function Customers:Deal(customer)
   local party = customer.party or 1
   local full = self:Price(customer) * party
   if party < 2 then return full end
-  local off = math.max(0, math.min(50, tonumber(ns.db.profile.groupDiscount) or 10))
+  local off = math.max(0, math.min(50, tonumber(ns.db.profile.groupDiscount) or 0))
   return math.floor(full * (100 - off) / 100 / DEAL_ROUND) * DEAL_ROUND
 end
 
@@ -78,7 +80,31 @@ function Customers:Owed(customer)
   return self:Price(customer) - customer.paid
 end
 
+-- Places paid for friends who are not here yet: 1g at 50s is two, not a tip.
+function Customers:Spare(customer)
+  if ns.TipsOnly() or (customer.party or 1) < 2 then return 0 end
+  local price = ns.db.profile.price
+  if price <= 0 or customer.paid <= 0 then return 0 end
+  return math.min(customer.party - 1, math.max(0, math.floor((customer.paid - self:Price(customer)) / price)))
+end
+
+-- One of those places goes to a friend, with its gold.
+function Customers:GivePlace(payer, friend)
+  if payer == friend or self:Spare(payer) < 1 or self:HasPaid(friend) then return false end
+  local price = ns.db.profile.price
+  payer.paid, payer.party = payer.paid - price, payer.party - 1
+  friend.paid, friend.agreedPrice = friend.paid + price, nil
+  friend.with, friend.there = payer.name, ns.Templates.FirstName(payer.name)
+  friend.dest = friend.dest or payer.dest
+  ns.Log.Add("group", friend.name, "", string.format(L["%s paid for them"], payer.name))
+  ns.Messages:Reply(friend, "friendPaid", 60)
+  ns.Group:UpdateRoster()
+  return true
+end
+
 function Customers:Tip(customer)
+  local spare = self:Spare(customer) * ns.db.profile.price
+  if spare > 0 then return math.max(0, customer.paid - spare - self:Price(customer)) end
   return math.max(0, customer.paid - self:Price(customer))
 end
 

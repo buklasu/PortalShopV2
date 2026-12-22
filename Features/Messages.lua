@@ -30,10 +30,10 @@ local WHISPERS = {
   confirmPaid = { L["{city} it is."] },
   mine = { L["I'll invite you instead, so I can port everyone. It's {price}."] },
   mineAsk = {
-    L["Hi! I sell portals, {price} per person. Want one? Where to? {cities} If you're a group, each of you joins me and pays {price}."],
+    L["Hi! I sell portals, {price} per person. Want one? Where to? {cities}. If you're a group, each of you joins me and pays {price}."],
   },
   groupDeal = {
-    L["{party} of you: each joins my group and pays {price}, {partyTotal} in all. If one of you pays for everyone, {partyDeal}."],
+    L["{party} of you: {price} each, {partyTotal} in all. One of you can pay for everyone. Each of you has to join my group."],
   },
   elsewhere = { L["I'm in {where} and can only port from here: {cities}"] },
   short = { L["Got {paid}, the portal is {price} - {missing} more please."] },
@@ -137,6 +137,12 @@ local WHISPERS = {
   stillLooking = { L["Still need a portal to {city}? It's {price}. Whisper me and I'll invite you."] },
   ownParty = { L["Sorry, I can't join your group, I have my own party with customers. No group needed: come to me and open a trade. I'm in {where}, {spot}."] },
   ownPartyPortal = { L["Sorry, I can't join your group, I have my own party with customers. Leave your group and whisper me, I'll invite you. I'm in {where}, {spot}."] },
+  ownPartyCity = { L["{city} is {price} each. I can't join your group, I have my own party with customers. Leave your group and whisper me, I'll invite you. I'm in {where}, {spot}."] },
+  noLeader = { L["Sorry, I can't give you leader. Invite your friend from the group and I'll accept, or he can whisper me: inv"] },
+  withWho = { L["Are you with {there}?"] },
+  payAll = { L["Ok, {partyTotal} for {party} of you. Trade me, and your friend can whisper me: inv"] },
+  paidPlaces = { L["Got {paid}, thanks! That's for {party} of you. Invite your friend from the group and I'll accept, or he can whisper me: inv"] },
+  friendPaid = { L["{there} paid for you. {city} is next."] },
   mapPin = { L["Click for my spot: {pin}"] },
   portalAgain = { L["The portal closed before you took it. I'll open a new one for you, no extra cost."] },
   paidRight = { L["You're right, you paid. Your portal is next."] },
@@ -221,7 +227,7 @@ local NEW_SPARE = {
   "helloWater", "helloFood", "helloBoth", "askMoreAny", "askMore", "askKindTotal", "askWhat", "askSplit", "askBoth",
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
-  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems",
+  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
 for key, lines in pairs(ns.Polish.WHISPERS) do
@@ -536,6 +542,7 @@ function Messages:Farewell(name)
 end
 
 function Messages:Reply(customer, template, window)
+  template = ns.Help.NoNeedToAsk(customer, template)
   if not ns.Session:IsOpen() or self:Quiet() or not self:IsOn(template) then return end
   local id = customer.key .. ":" .. template
   local now = GetTime()

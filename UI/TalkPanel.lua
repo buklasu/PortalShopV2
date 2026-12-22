@@ -286,6 +286,13 @@ local function newBubble()
   bubble.text:SetNonSpaceWrap(true)
   bubble.meta = UI.Label(bubble, 10, C.faint)
   bubble:SetScript("OnMouseUp", showHidden)
+  -- Links work like in the game's own chat: a map pin opens the map.
+  if bubble.SetHyperlinksEnabled then
+    bubble:SetHyperlinksEnabled(true)
+    bubble:SetScript("OnHyperlinkClick", function(_, link, text, button)
+      if SetItemRef then pcall(SetItemRef, link, text, button or "LeftButton", DEFAULT_CHAT_FRAME) end
+    end)
+  end
   return bubble
 end
 
@@ -480,6 +487,7 @@ local function menuItems(key)
   local tester = ns.Test.IsTester(key)
   return {
     { talk and talk.pinned and L["Unpin"] or L["Pin to top"], function() ns.Talk.Pin(key, not (talk and talk.pinned)) end },
+    { L["History"], function() if talk then ns.History:Open(talk.name) end end },
     { L["Mark as unread"], function() ns.Talk.MarkUnread(key) end },
     { L["Invite"], function()
       local customer = Customers:Find(key)

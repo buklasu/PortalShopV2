@@ -12,8 +12,10 @@ ns.TradeGuide = TradeGuide
 local COUNTDOWN = 3.1
 local SETTLE = 0.2
 local CALM = 1.0             -- they changed something this lately: look first
-local ACCEPT_WIDTH, ACCEPT_HEIGHT = 120, 22
-local DIALOG_HEIGHT = 104
+local ACCEPT_WIDTH, ACCEPT_HEIGHT = 112, 20
+local MARGIN = 8               -- the frame around it, both sides together
+local LEFT_OF_MIDDLE = 68      -- the button from the middle of the screen
+local DIALOG_HEIGHT = 184      -- with the long warning about gold in it
 local FROM_TOP = 135
 local PULSE = 0.55
 local COLOR = { 0.55, 0.77, 1 }
@@ -71,8 +73,8 @@ end
 local function spots()
   local width, height = UIParent:GetSize()
   return {
-    center = { width / 2 - 68, height / 2 - DIALOG_HEIGHT / 2 + 27 },
-    top = { width / 2 - 68, height - FROM_TOP - DIALOG_HEIGHT + 27 },
+    center = { width / 2 - LEFT_OF_MIDDLE, height / 2 - DIALOG_HEIGHT / 2 + 27 },
+    top = { width / 2 - LEFT_OF_MIDDLE, height - FROM_TOP - DIALOG_HEIGHT + 27 },
   }
 end
 
@@ -82,15 +84,127 @@ local function mouse()
   return x / scale, y / scale
 end
 
-local function spot()
+-- "X has changed their trade offer" adds two lines to that window, and its
+-- buttons go down. The Trade button wears a warning sign then.
+local CHANGED_DOWN = 16.4
+local changedAfter = false     -- they changed it while the window was up
+
+local function sign(region)
+  if not region or not region.IsShown or not region:IsShown() then return false end
+  local name = ""
+  for _, read in ipairs({ "GetAtlas", "GetTexture", "GetDebugName", "GetText" }) do
+    local ok, value = pcall(function() return region[read] and region[read](region) end)
+    if ok and value and not (ns.IsSecret and ns.IsSecret(value)) then name = name .. " " .. string.lower(tostring(value)) end
+  end
+  return string.find(name, "warn", 1, true) ~= nil or string.find(name, "alert", 1, true) ~= nil
+    or string.find(name, "caution", 1, true) ~= nil or string.find(name, "|t", 1, true) ~= nil
+    or string.find(name, "|a", 1, true) ~= nil, name
+end
+
+local function offerChanged()
+  local button = TradeFrameTradeButton
+  if not button then return false end
+  local ok, found = pcall(function()
+    if sign(button) then return true end
+    for _, region in ipairs({ button:GetRegions() }) do if sign(region) then return true end end
+    for _, child in ipairs({ button:GetChildren() }) do
+      if sign(child) then return true end
+      for _, region in ipairs({ child:GetRegions() }) do if sign(region) then return true end end
+    end
+    for key, value in pairs(button) do
+      if type(key) == "string" and type(value) == "table" and value.IsShown and value:IsShown() then
+        key = string.lower(key)
+        if string.find(key, "warn", 1, true) or string.find(key, "alert", 1, true) then return true end
+      end
+    end
+    return false
+  end)
+  return ok and found or changedAfter
+end
+
+-- For the log: what the button wears, in case the sign goes by another name.
+local function describe()
+  local seen = {}
+  pcall(function()
+    for _, region in ipairs({ TradeFrameTradeButton:GetRegions() }) do
+      local _, name = sign(region)
+      if name and name ~= "" then seen[#seen + 1] = name end
+    end
+  end)
+  return table.concat(seen, ";")
+end
+
+-- How high your clicks on Accept were. One is often off, the middle one of many
+-- is right on the button.
+local CLICKS = 15
+
+local function clicks()
+  local list = ns.db.global.acceptClicks
+  if list then return list end
+  list = {}
+  for _, line in ipairs(ns.db.global.trace or {}) do
+    local y = type(line) == "string" and string.match(line, "accept%-at | other | %-?%d+ | (%d+)")
+    if y then list[#list + 1] = tonumber(y) + 0.5 end
+  end
+  while #list > CLICKS do table.remove(list, 1) end
+  ns.db.global.acceptClicks = list
+  return list
+end
+
+local function middle(list)
+  if #list == 0 then return nil end
+  local sorted = {}
+  for i, y in ipairs(list) do sorted[i] = y end
+  table.sort(sorted)
+  local half = math.floor(#sorted / 2)
+  return #sorted % 2 == 1 and sorted[half + 1] or (sorted[half] + sorted[half + 1]) / 2
+end
+
+-- Two clicks in a row far from the rest: the window is somewhere else now.
+local function remember(y)
+  local list = clicks()
+  local usual = middle(list)
+  local before = list[#list]
+  if usual and before and math.abs(y - usual) > ACCEPT_HEIGHT and math.abs(before - usual) > ACCEPT_HEIGHT then
+    wipe(list)
+    list[1] = before
+  end
+  list[#list + 1] = y
+  while #list > CLICKS do table.remove(list, 1) end
+end
+
+local function usualSpot()
   local known = ns.db.global.acceptSpot
-  if type(known) == "table" then return known[1], known[2] end
+  if type(known) == "table" then
+    -- Your clicks are close to where the game puts it: then exactly there.
+    for _, place in pairs(spots()) do
+      if math.abs(known[1] - place[1]) <= ACCEPT_WIDTH / 2 + 10 and math.abs(known[2] - place[2]) <= 24 then
+        -- Bigger fonts make that window taller, so its buttons are lower: when
+        -- enough clicks agree on another height, they are right.
+        local usual = middle(clicks())
+        if usual and #clicks() >= 4 and math.abs(usual - place[2]) > 6 then return place[1], usual end
+        return place[1], place[2]
+      end
+    end
+    -- Side to side the game always centres that window; only its height is
+    -- learned from your clicks, which are never right in the middle.
+    local x = UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE
+    if math.abs(known[1] - x) <= ACCEPT_WIDTH / 2 + 10 then return x, middle(clicks()) or known[2] end
+    return known[1], known[2]
+  end
   local place = spots()[known or "center"]
   return place[1], place[2]
 end
 
+local function spot()
+  local x, y = usualSpot()
+  if offerChanged() then y = y - CHANGED_DOWN end
+  return x, y
+end
+
 local function learn()
   local x, y = mouse()
+  if offerChanged() then y = y + CHANGED_DOWN end
   for name, place in pairs(spots()) do
     if math.abs(x - place[1]) <= ACCEPT_WIDTH / 2 + 6 and math.abs(y - place[2]) <= ACCEPT_HEIGHT / 2 + 14 then
       ns.db.global.acceptSpot = name
@@ -98,6 +212,7 @@ local function learn()
       return
     end
   end
+  remember(y)
   -- Somewhere else: only believed when it is seen twice.
   local last = ns.db.global.acceptSeen
   if last and math.abs(x - last[1]) <= ACCEPT_WIDTH / 2 and math.abs(y - last[2]) <= ACCEPT_HEIGHT then
@@ -161,14 +276,14 @@ local function showAccept()
   if not profile().tradeGuide then return end
   local x, y = spot()
   light(READY)
-  glow:SetSize(ACCEPT_WIDTH + 12, ACCEPT_HEIGHT + 12)
+  glow:SetSize(ACCEPT_WIDTH + MARGIN, ACCEPT_HEIGHT + MARGIN)
   glow:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
 end
 
 -- What the game says ----------------------------------------------------------------
 
 function TradeGuide:TRADE_SHOW()
-  round, presses, home = round + 1, 0, nil
+  round, presses, home, changedAfter = round + 1, 0, nil, false
   local mine, tries, wheel = round, 0, false
   local function start()
     if mine ~= round or presses ~= 0 then return end
@@ -186,6 +301,7 @@ function TradeGuide:TRADE_SHOW()
 end
 
 function TradeGuide:Confirm()
+  note("button", offerChanged() and "changed" or "same", describe())
   presses, confirmAt = presses + 1, GetTime()
   if presses >= 2 then return showAccept() end
   local mine = round
@@ -204,7 +320,11 @@ end
 
 -- The window also goes when Accept was pressed: that is no new start.
 function TradeGuide:Gone()
-  if presses ~= -1 then self:Again() end
+  -- Not your Accept: mostly a new offer from them, and the window says so.
+  if presses ~= -1 then
+    changedAfter = true
+    self:Again()
+  end
 end
 
 function TradeGuide:TRADE_ACCEPT_UPDATE(_, mine)
