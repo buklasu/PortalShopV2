@@ -1,0 +1,200 @@
+local _, ns = ...
+
+local L = ns.L
+local Mana = ns.addon:NewModule("Mana", "AceEvent-3.0")
+ns.Mana = Mana
+
+-- Your mana on the wheel: not enough for the next portal or stack, and the key
+-- becomes Evocation, or a drink of the best water you can use. The game keeps
+-- the amount of mana from addons, so nothing here reads or compares it: the
+-- game itself says whether a spell lacks mana. Every press is yours, and
+-- moving ends a drink like always.
+
+local EVOCATION = 12051
+local EVOCATION_COOLDOWN = 480
+local DRINK_SECONDS = 30
+local SHORTEST = 2           -- anything shorter is the global cooldown
+-- "Drink", one spell for every rank of water.
+local DRINKS = { 430, 431, 432, 1133, 1135, 1137, 22734, 10250, 24355, 25696, 26261, 27089, 43182 }
+
+local evokedAt, drankAt
+local evoking = false
+local last
+
+local function on()
+  return ns.db.profile.manaWheel ~= false
+end
+
+local function usable(spell)
+  local read = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+  if not read or not spell then return nil end
+  local ok, ready, lacking = pcall(read, spell)
+  if not ok or ns.IsSecret(ready) or ns.IsSecret(lacking) then return nil end
+  return ready == true, lacking == true
+end
+
+-- True only when the game says so; not knowing never blocks a portal.
+function Mana.Lacks(spell)
+  local _, lacking = usable(spell)
+  return lacking == true
+end
+
+function Mana.Cost(spell)
+  local read = (C_Spell and C_Spell.GetSpellPowerCost) or GetSpellPowerCost
+  local ok, costs = pcall(read or function() end, spell)
+  if not ok or type(costs) ~= "table" then return nil end
+  for _, cost in ipairs(costs) do
+    if not ns.IsSecret(cost.type) and cost.type == 0 then return cost.cost end
+  end
+  return nil
+end
+
+function Mana.Drinking()
+  local read = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+  if read then
+    for _, spell in ipairs(DRINKS) do
+      local ok, aura = pcall(read, spell)
+      if ok and not ns.IsSecret(aura) and aura then return true end
+    end
+    return false
+  end
+  return drankAt ~= nil and GetTime() - drankAt < DRINK_SECONDS
+end
+
+function Mana.Evoking()
+  return evoking
+end
+
+local function evocationReady()
+  if not ns.SpellKnown(EVOCATION) then return false end
+  -- The game knows best; the own clock is only for when it does not tell.
+  if not ns.CooldownKnown(EVOCATION) then
+    return not evokedAt or GetTime() - evokedAt >= EVOCATION_COOLDOWN
+  end
+  local start, duration = ns.SpellCooldown(EVOCATION)
+  return not (start and duration > SHORTEST)
+end
+
+-- Seconds until Evocation is back, 0 when it is ready; nil when you do not know it.
+function Mana.EvocationLeft()
+  if not ns.SpellKnown(EVOCATION) then return nil end
+  local start, duration = ns.SpellCooldown(EVOCATION)
+  if ns.CooldownKnown(EVOCATION) then
+    if not start or duration <= SHORTEST then return 0 end
+  elseif evokedAt then
+    start, duration = evokedAt, EVOCATION_COOLDOWN
+  else
+    return 0
+  end
+  return math.max(0, start + duration - GetTime())
+end
+
+-- The best water you can drink, the pieces you keep for yourself included.
+function Mana.Water()
+  return ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry) return ns.ItemCount(entry.item) > 0 end)
+end
+
+-- The best water that can still be conjured with what is left.
+local function conjurable()
+  return ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry)
+    return ns.SpellKnown(entry.spell) and not Mana.Lacks(entry.spell)
+  end)
+end
+
+-- What to do about mana before this spell, or nil when there is enough.
+-- Without a spell (nothing due): the next portal is what it has to last for.
+function Mana.Step(spell)
+  if not on() or ns.Demo:Active() then return nil end
+  local due = spell ~= nil
+  local portal = ns.Portals:First()
+  spell = spell or portal and portal.spell
+  local lacks = Mana.Lacks(spell)
+  if due and not lacks then return nil end
+  if evoking then return "evoking" end
+  -- Evocation gives more in less time: first whenever it is ready, also when
+  -- it comes back during a drink.
+  if lacks and evocationReady() then return "evocation" end
+  if Mana.Drinking() then return "drinking", Mana.Water() end
+  if not lacks then return nil end
+  local water = Mana.Water()
+  if water then return "drink", water end
+  local make = conjurable()
+  if make then return "conjure", make end
+  return "wait"
+end
+
+-- Nothing due and mana to spare: fill up the water you keep for yourself.
+function Mana.OwnWater()
+  if not on() or ns.Demo:Active() or not ns.Session:IsOpen() then return nil end
+  local keep = tonumber(ns.db.profile.keepWater) or 0
+  if keep <= 0 or not ns.Supplies:On() then return nil end
+  local best = ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry) return ns.SpellKnown(entry.spell) end)
+  if not best or ns.ItemCount(best.item) >= keep then return nil end
+  local portal = ns.Portals:First()
+  if Mana.Lacks(best.spell) or portal and Mana.Lacks(portal.spell) then return nil end
+  return best
+end
+
+function Mana.Macro(water)
+  return water and "/use item:" .. water.item or nil
+end
+
+function Mana.EvocationSpell()
+  return EVOCATION
+end
+
+-- The wheel is drawn again only when the answer changes, not on every tick.
+function Mana:Check()
+  if not ns.db then return end
+  local need = ns.CastButton and ns.CastButton.DueSpell and ns.CastButton.DueSpell()
+  local step, water = Mana.Step(need)
+  local own = not step and not need and Mana.OwnWater()
+  local now = tostring(need) .. tostring(step) .. tostring(water and water.item) .. tostring(own and own.item)
+  if now == last then return end
+  last = now
+  if step and ns.Trace then ns.Trace.Add("MANA", step, need or "-") end
+  ns.Changed()
+end
+
+local queued = false
+function Mana:Soon()
+  if queued then return end
+  queued = true
+  C_Timer.After(0.1, function()
+    queued = false
+    self:Check()
+  end)
+end
+
+function Mana:OnUnit(_, unit)
+  if ns.IsSecret(unit) or unit ~= "player" then return end
+  self:Soon()
+end
+
+local function ofPlayer(unit, spell)
+  return not ns.IsSecret(unit) and unit == "player" and not ns.IsSecret(spell) and spell or nil
+end
+
+function Mana:OnEnable()
+  self:RegisterEvent("UNIT_POWER_UPDATE", "OnUnit")
+  self:RegisterEvent("UNIT_AURA", "OnUnit")
+  self:RegisterEvent("SPELL_UPDATE_USABLE", "Soon")
+  self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
+    spell = ofPlayer(unit, spell)
+    if spell == EVOCATION then evokedAt = GetTime() end
+    for _, drink in ipairs(DRINKS) do if spell == drink then drankAt = GetTime() end end
+    self:Soon()
+  end)
+  self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spell)
+    if ofPlayer(unit, spell) == EVOCATION then evoking, evokedAt = true, GetTime() end
+    self:Soon()
+  end)
+  self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit)
+    if not ns.IsSecret(unit) and unit == "player" then evoking = false end
+    self:Soon()
+  end)
+  pcall(self.RegisterEvent, self, "PLAYER_STARTED_MOVING", function()
+    drankAt = nil
+    self:Soon()
+  end)
+end

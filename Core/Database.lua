@@ -21,6 +21,8 @@ local DEFAULTS = {
     inviteSupply = true,
     walkUp = true,
     steamDeck = false,
+    tradeGuide = true,
+    tradeSpot = false,
     friendSupply = false,
     guildAd = true,
     guildWatch = true,
@@ -29,6 +31,9 @@ local DEFAULTS = {
     acceptIsDeal = true,
     keepWater = 5,
     keepFood = 0,
+    manaBar = true,
+    warnTwoPortals = true,
+    manaWheel = true,
     talkHideChat = true,
     talkAutoOpen = false,
     talkOpen = false,
@@ -77,6 +82,14 @@ local DEFAULTS = {
     watchOff = {},
     whisperText = {},
     whisperOff = {},
+    tavern = {
+      offer = 2000,
+      max = 5000,
+      levelMin = 20,
+      levelMax = 60,
+      town = "all",
+      text = {},
+    },
     minimap = { hide = false, minimapPos = DEFAULT_MINIMAP_ANGLE },
   },
   global = {
@@ -175,7 +188,7 @@ function Database.Today(create)
   return day
 end
 
-local KEPT_ON_RESET = { "position", "scale", "hubPosition", "shown", "minimap" }
+local KEPT_ON_RESET = { "position", "scale", "hubPosition", "shown", "minimap", "tavernPosition", "tavernScale" }
 
 function Database.ResetSettings()
   local profile = ns.db.profile

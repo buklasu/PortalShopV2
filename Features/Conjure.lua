@@ -48,8 +48,8 @@ function Conjure.Needs()
 end
 
 function Conjure.Promise(order, kind)
-  local named = ns.Supplies.Level(order, kind)
-  local level = named or ns.Conjured.MAX_LEVEL
+  local named = ns.Supplies.Named(order, kind)
+  local level = Conjure.LevelOf(order, kind)
   local entry, asked = ns.Stock.Offer(kind, level), ns.Conjured.Best(kind, level)
   return entry, named ~= nil and entry ~= nil and asked ~= nil and entry.rank < asked.rank
 end

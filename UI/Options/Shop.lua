@@ -64,7 +64,7 @@ function Shop.Fields(col)
   local third = math.floor((COLUMN - 16) / FIELDS_PER_ROW)
   local fields = {
     { L["Price"], function() return ns.Money.Text(profile().price) end, Settings.SetPrice, C.gold },
-    { L["Portal key"], function() return profile().castKey end, Settings.SetKey },
+    { L["Portal key"], function() return profile().castKey end, Settings.SetKey, key = true },
     { L["Warn at runes"], function() return tostring(profile().runeWarn) end, Settings.SetRuneWarn },
     { L["Reply delay (s)"], function() return tostring(profile().replyDelay) end, Settings.SetReplyDelay },
     { L["Pickup price"], function() return ns.Money.Text(profile().pickupPrice) end, Settings.SetPickupPrice, C.gold },
@@ -77,7 +77,8 @@ function Shop.Fields(col)
     local caption = UI.Label(col.parent, 13, C.dim)
     caption:SetPoint("TOPLEFT", x, -col.y)
     caption:SetText(spec[1])
-    Kit.Field(col.parent, x, col.y + 18, third, spec[2], spec[3], spec[4])
+    local build = spec.key and Kit.KeyField or Kit.Field
+    build(col.parent, x, col.y + 18, third, spec[2], spec[3], spec[4])
   end
   col:Take(row)
 end

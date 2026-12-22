@@ -86,6 +86,8 @@ function Inbox.Read(source, message, sender, ...)
   ns.Trust.SawClass(key, class)
   if not ns.Session:IsOpen() then return nil end
   if key == ns.playerKey then return nil end
+  -- Someone you talk to in the Inn Finder window: their "sure" is not an order.
+  if (source == "whisper" or source == "group" or source == "say") and ns.Tavern.Owns(key) then return nil end
   if not ns.Test.Allows(key) then return nil end
   ns.Messages:Heard(key, message)
   if ns.Group:IsBlocked(key) then

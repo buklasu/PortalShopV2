@@ -71,6 +71,96 @@ function Kit.Field(parent, x, y, width, read, write, color)
   return box
 end
 
+-- The portal key, picked by pressing it: keyboard, extra mouse button or
+-- gamepad (Steam Deck). A gamepad button that stands in for Shift, Ctrl or Alt
+-- counts as that modifier and is not taken on its own.
+local LISTEN_DELAY = 0.3
+local MODIFIER_KEYS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+  LMETA = true, RMETA = true, UNKNOWN = true }
+local EMULATES = { "GamePadEmulateShift", "GamePadEmulateCtrl", "GamePadEmulateAlt" }
+local MOUSE_KEYS = { MiddleButton = "BUTTON3" }
+for i = 4, 12 do MOUSE_KEYS["Button" .. i] = "BUTTON" .. i end
+
+local function emulatesModifier(pad)
+  if not GetCVar then return false end
+  for _, name in ipairs(EMULATES) do
+    local ok, value = pcall(GetCVar, name)
+    if ok and value == pad then return true end
+  end
+  return false
+end
+
+local function withModifiers(key)
+  return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
+    .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+end
+
+function Kit.KeyField(parent, x, y, width, read, write)
+  local button = UI.Button(parent, "", width, Kit.FIELD_HEIGHT, C.surface, C.text)
+  button:SetPoint("TOPLEFT", x, -y)
+  button:RegisterForClicks("AnyUp")
+  local listening = false
+  local function show()
+    local key = read()
+    button.label:SetText(listening and L["Press..."] or key ~= "" and UI.KeyText(key) or L["None"])
+    UI.Color(button.label, listening and C.accent or key ~= "" and C.text or C.dim)
+  end
+  local function stop()
+    listening = false
+    button:EnableKeyboard(false)
+    if button.EnableGamePadButton then button:EnableGamePadButton(false) end
+    show()
+  end
+  local function take(key)
+    write(key)
+    stop()
+    Settings.Changed()
+  end
+  local function start()
+    if InCombatLockdown() then
+      ns.Notify(L["Not in a fight. Pick the key afterwards."], "warn", 5)
+      return
+    end
+    listening = true
+    show()
+    -- A moment later, so the button that clicked here is not the one taken.
+    C_Timer.After(LISTEN_DELAY, function()
+      if not listening or not button:IsVisible() or InCombatLockdown() then return stop() end
+      button:EnableKeyboard(true)
+      if button.EnableGamePadButton then button:EnableGamePadButton(true) end
+    end)
+  end
+  button:EnableKeyboard(false)
+  button:SetScript("OnKeyDown", function(_, key)
+    if not listening or MODIFIER_KEYS[key] then return end
+    if key == "ESCAPE" then return stop() end
+    take(withModifiers(key))
+  end)
+  if button.EnableGamePadButton then
+    button:EnableGamePadButton(false)
+    button:SetScript("OnGamePadButtonDown", function(_, pad)
+      if not listening or emulatesModifier(pad) or string.find(pad, "STICK%u") then return end
+      take(withModifiers(pad))
+    end)
+  end
+  button:SetScript("OnClick", function(_, mouse)
+    if listening then
+      if MOUSE_KEYS[mouse] then take(withModifiers(MOUSE_KEYS[mouse])) else stop() end
+    elseif mouse == "RightButton" then
+      take("")
+    elseif mouse == "LeftButton" then
+      start()
+    end
+  end)
+  button:HookScript("OnHide", function() if listening then stop() end end)
+  -- Setup closes its text boxes this way.
+  button.ClearFocus = function() if listening then stop() end end
+  UI.Tooltip(button, L["Portal key"], L["Click, then press a key or a gamepad button. Right-click removes it. While the shop is open that key only works for PortalShop."])
+  Kit.OnRefresh(show)
+  show()
+  return button
+end
+
 local Column = {}
 Column.__index = Column
 

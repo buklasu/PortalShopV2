@@ -85,7 +85,7 @@ local function showRanks(rows, empty)
 end
 
 local function ranks(col)
-  col:Caption(L["What you can conjure or carry. Buyers get your best rank unless they name a level."], nil, COLUMN)
+  col:Caption(L["What you can conjure or carry. Buyers get the best they can use at their level, or the level they name."], nil, COLUMN)
   col:Take(40)
   local empty = col:Caption(L["You know no conjure spell on this character."], C.soft, COLUMN)
   local rows = {}
@@ -97,6 +97,7 @@ end
 function Supplies.Build(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Section(L["Food & water"], ENTRIES)
+  left:Section(L["Mana"], Settings.MANA)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Card(L["In your bags"], ranks)
 end

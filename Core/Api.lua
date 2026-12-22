@@ -106,6 +106,13 @@ function ns.SpellCooldown(spell)
   return start, duration
 end
 
+-- False when the game keeps the cooldown from addons.
+function ns.CooldownKnown(spell)
+  local ok, start, duration = pcall(cooldownOf, spell)
+  return ok and not ns.IsSecret(start) and not ns.IsSecret(duration)
+    and type(start) == "number" and type(duration) == "number"
+end
+
 function ns.SpellReady(spell)
   local usable = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
   if not usable or not spell then return false end
@@ -203,6 +210,35 @@ end
 local function holding(item)
   local ok, kind, id = pcall(GetCursorInfo)
   return ok and not ns.IsSecret(kind) and kind == "item" and ns.Number(id) == item
+end
+
+-- One bag stack onto another of the same item.
+function ns.JoinStacks(from, onto, item)
+  if not C_Container or not ns.CursorEmpty() then return false end
+  if pcall(C_Container.PickupContainerItem, from.bag, from.slot) and holding(item) then
+    pcall(C_Container.PickupContainerItem, onto.bag, onto.slot)
+  end
+  local done = ns.CursorEmpty()
+  pcall(ClearCursor)
+  return done
+end
+
+-- Part of a stack into an empty place in the bags; false when they are full.
+function ns.SplitInBags(stack, count, item)
+  if not C_Container or not C_Container.SplitContainerItem or not ns.CursorEmpty() then return false end
+  for bag = 0, LAST_BAG do
+    for slot = 1, bagSize(bag) do
+      if not bagItem(bag, slot) then
+        if pcall(C_Container.SplitContainerItem, stack.bag, stack.slot, count) and holding(item) then
+          pcall(C_Container.PickupContainerItem, bag, slot)
+        end
+        local done = ns.CursorEmpty()
+        pcall(ClearCursor)
+        return done
+      end
+    end
+  end
+  return false
 end
 
 function ns.PutInTrade(bag, slot, tradeSlot, item)
@@ -349,6 +385,11 @@ end
 
 function ns.SendGuild(text)
   return pcall(send, text, "GUILD")
+end
+
+function ns.SendGroup(text)
+  if not IsInGroup() then return false end
+  return pcall(send, text, IsInRaid() and "RAID" or "PARTY")
 end
 
 function ns.Yell(text)

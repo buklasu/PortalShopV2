@@ -45,11 +45,14 @@ local function tooltip(self)
   self:AddLine(" ")
   addLine(self, L["Click to show or hide the window"], TOOLTIP_HINT)
   addLine(self, L["Right-click for earnings"], TOOLTIP_HINT)
+  addLine(self, "Shift-click for Inn Finder", TOOLTIP_HINT)
   addLine(self, L["Drag to move this button"], TOOLTIP_FAINT)
 end
 
 local function click(_, mouse)
-  if mouse == "RightButton" then
+  if mouse == "MiddleButton" or IsShiftKeyDown() then
+    ns.TavernPanel:Toggle()
+  elseif mouse == "RightButton" then
     ns.Earnings:Toggle()
   else
     ns.MainWindow:Toggle()

@@ -117,6 +117,8 @@ local COMMANDS = {
   demo = function() ns.Demo:Toggle() end,
   keep = keep,
   talk = function() ns.TalkPanel:Toggle() end,
+  inn = function() ns.TavernPanel:Toggle() end,
+  deck = function() ns.SteamDeck.Report() end,
   test = function(rest)
     local word, name = string.match(rest, "^(%S*)%s*(.-)$")
     word = string.lower(word or "")
@@ -136,4 +138,6 @@ end
 function Commands:OnEnable()
   self:RegisterChatCommand("pshop2", "Run")
   self:RegisterChatCommand("portalshop2", "Run")
+  self:RegisterChatCommand("inn", function() ns.TavernPanel:Toggle() end)
+  self:RegisterChatCommand("karczma", function() ns.TavernPanel:Toggle() end)
 end

@@ -41,6 +41,12 @@ end
 
 local function catch(watch)
   local customer, portal = watch.customer, watch.portal
+  -- Paid earlier and never seen arriving: this was the portal they are owed.
+  if ns.Help.Owed(customer.key) then
+    ns.Help.Settled(customer.key)
+    ns.Log.Add("portal", customer.name, portal.name, L["took the portal they had paid for"])
+    return
+  end
   -- Only someone who really paid for their food or water is let off once.
   -- An unpaid order and a free portal: blocked like anyone else.
   if ns.Supplies.PaidFor(customer.key) and not toldBefore(customer.key) then return tellSeparate(watch) end
@@ -111,6 +117,9 @@ local function settled(watch, now)
     -- to you, and you decide.
     if watch.jumped then
       catch(watch)
+    elseif customer.dest and customer.dest ~= watch.portal.key then
+      -- They wanted another city: this portal was of no use to them.
+      return true
     elseif not watch.supply and not watch.offline and (watch.seenNear or not watch.sawFar) then
       unproven(watch)
     end

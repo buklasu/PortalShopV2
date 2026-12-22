@@ -6,7 +6,7 @@ ns.Dispense = Dispense
 
 local START_DELAY = 0.5
 local STEP = 0.3
-local MAX_STEPS = 12
+local MAX_STEPS = 24
 local NOTICE_SECONDS = 20
 
 local run
@@ -24,14 +24,24 @@ local function readSlots()
   return given, free
 end
 
-local function stackFor(entry)
-  local best
+local function loose(entry)
+  local list = {}
   for _, stack in ipairs(ns.BagStacks(entry.item)) do
-    if not stack.locked and not run.used[stack.bag .. ":" .. stack.slot] then
-      if not best or stack.count > best.count then best = stack end
-    end
+    if not stack.locked and not run.used[stack.bag .. ":" .. stack.slot] then list[#list + 1] = stack end
   end
-  return best
+  table.sort(list, function(a, b) return a.count < b.count end)
+  return list
+end
+
+-- A stack of exactly this many, else the smallest bigger one to split. With
+-- none big enough, two small ones to put together first.
+local function stackFor(entry, chunk)
+  local list = loose(entry)
+  for _, stack in ipairs(list) do
+    if stack.count >= chunk then return stack end
+  end
+  if #list > 1 then return list[#list], list[#list - 1] end
+  return nil
 end
 
 -- Pieces of this item still free to sell: in the bags, less what is already
@@ -44,18 +54,24 @@ local function free(entry)
   return ns.ItemCount(entry.item) - placed - ns.Stock.Reserve(entry)
 end
 
-local function pick(kind, level, floor)
-  local found
+local function pick(kind, level, floor, chunk)
+  local found, second
   local entry = ns.Conjured.Best(kind, level, function(candidate)
-    found = candidate.level >= floor and free(candidate) > 0 and stackFor(candidate) or nil
+    found, second = nil, nil
+    if candidate.level >= floor and free(candidate) >= chunk then found, second = stackFor(candidate, chunk) end
     return found ~= nil
   end)
-  return entry, found
+  return entry, found, second
 end
 
-local function place(entry, stack, slot, need)
-  need = math.min(need or stack.count, free(entry))
+local function place(entry, stack, second, slot, need)
+  if second then
+    ns.JoinStacks(second, stack, entry.item)
+    return "busy"
+  end
   if need < stack.count then
+    -- A half gets its own place in the bags first, then it goes in whole.
+    if ns.SplitInBags(stack, need, entry.item) then return "busy" end
     if not ns.PutPartInTrade(stack.bag, stack.slot, slot, entry.item, need) then return "busy" end
     run.used[stack.bag .. ":" .. stack.slot] = true
     run.placed[slot] = { item = entry.item, count = need }
@@ -75,8 +91,9 @@ local function putOne(order)
     if need > 0 then
       if not free then return "full" end
       local level = ns.Conjure.LevelOf(order, kind)
-      local entry, stack = pick(kind, level, ns.Supplies.Floor(kind, level))
-      if entry then return place(entry, stack, free, need) end
+      local chunk = math.min(need, ns.Conjured.STACK)
+      local entry, stack, second = pick(kind, level, ns.Supplies.Floor(kind, level), chunk)
+      if entry then return place(entry, stack, second, free, chunk) end
       missing = missing or kind
     end
   end
@@ -124,6 +141,23 @@ function Dispense:Stop()
   run = nil
 end
 
+-- They pay for food or water you have none of, but can conjure: that comes first,
+-- or you would press Accept on an empty trade.
+function Dispense:Short()
+  if not run or not run.waiting or not run.short then return false end
+  local _, order = partner()
+  return order ~= nil
+end
+
+-- Still putting food or water into the trade: every stack undoes an accept, so
+-- a press of Trade before it is done would be lost.
+function Dispense:Filling()
+  if self:Short() or ns.WalkUp:Deciding() then return true end
+  if not run or not run.timer then return false end
+  local _, order = partner()
+  return order ~= nil
+end
+
 function Dispense:Next(delay)
   run.timer = self:ScheduleTimer("Step", delay)
 end
@@ -145,6 +179,7 @@ function Dispense:Step()
   if result == "placed" or result == "busy" then return self:Next(STEP) end
   if result == "missing" then
     run.waiting = true
+    run.short = ns.Stock.Wanted(missing, ns.Conjure.LevelOf(order, missing)) ~= nil
     warnMissing(trade, order, missing)
     return
   end

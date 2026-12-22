@@ -213,11 +213,29 @@ function Leads:SendWaiting()
   end
 end
 
+-- They left without paying and still ask around: told the price once, not
+-- invited again until they whisper.
+local LOOKING = 900
+local LOOKING_ROW = 120
+local looking = {}
+
+function Leads.StillLooking(customer)
+  if customer.status ~= "unpaid" or customer.looking or not customer.dest then return end
+  customer.looking = true
+  looking[customer.key] = GetTime()
+  customer.since = GetTime() - math.max(0, (ns.Flow.Expires("unpaid") or 0) - LOOKING_ROW)
+  ns.Messages:Reply(customer, "stillLooking", LOOKING)
+  ns.Log.Add("group", customer.name, "", L["left, still looking"])
+  ns.Changed()
+end
+
 function Leads:OnPublic(msg)
+  if looking[msg.key] and GetTime() - looking[msg.key] < LOOKING and not ns.Customers:Find(msg.key) then return end
   local portals = ns.Portals:Any()
   local known = portals and Customers:Find(msg.key)
   if known then
     if known.status ~= "lead" then ns.Chat:OnCustomerChat(known, msg, "chat") end
+    Leads.StillLooking(known)
     return
   end
   if not ns.db.profile.readChannels or msg.watched == false then return end

@@ -118,8 +118,14 @@ local function stacksText(count, kind)
   return string.format(L[kind == "water" and "%d stacks of water" or "%d stacks of food"], count)
 end
 
+local HALF_STACK = ns.Conjured.STACK / 2
+
 local function kindText(count, kind, extra)
   extra = extra or 0
+  if extra == HALF_STACK then
+    if count <= 0 then return L[kind == "water" and "half a stack of water" or "half a stack of food"] end
+    return string.format(L[kind == "water" and "%d.5 stacks of water" or "%d.5 stacks of food"], count)
+  end
   if count <= 0 then return string.format(L[kind == "water" and "%d water" or "%d food"], extra) end
   local text = stacksText(count, kind)
   if extra > 0 then text = string.format(L["%s plus %d more"], text, extra) end
@@ -137,12 +143,15 @@ local function goodsText(water, food, extra)
   return w or f or ""
 end
 
--- Whole stacks and pieces their gold buys, at most a full trade.
+local HALF = ns.Conjured.STACK / 2
+
+-- Whole stacks and a half their gold buys, at most a full trade.
 local function fromGold(amount, price)
-  local per = price / ns.Conjured.STACK
-  local items = math.min(ns.TRADE_SLOTS * ns.Conjured.STACK, math.floor(amount / per + 0.0001))
+  -- Whole and half stacks only, never 13 pieces.
+  local per = price / 2
+  local items = math.min(ns.TRADE_SLOTS * ns.Conjured.STACK, math.floor(amount / per + 0.0001) * HALF)
   local stacks = math.floor(items / ns.Conjured.STACK)
-  local extra = stacks > 0 and stacks < ns.TRADE_SLOTS and items % ns.Conjured.STACK or 0
+  local extra = items % ns.Conjured.STACK
   return stacks, extra, amount - ns.Conjured.Value(stacks * ns.Conjured.STACK + extra, price), per
 end
 
@@ -150,28 +159,32 @@ end
 -- when they did not say), put in at once. They can still say food or a mix.
 local function spendGold(kind, amount, price, order)
   local stacks, extra, rest, per = fromGold(amount, price)
-  if stacks == 0 then return false end
-  local water, food = 0, 0
+  if stacks == 0 and extra == 0 then return false end
+  local halves = stacks * 2 + extra / HALF
+  local halfWater, halfFood = halves, 0
   if kind == "both" then
-    water, food = math.ceil(stacks / 2), math.floor(stacks / 2)
+    halfWater, halfFood = math.ceil(halves / 2), math.floor(halves / 2)
   elseif kind == "food" then
-    food = stacks
-  else
-    water = stacks
+    halfWater, halfFood = 0, halves
   end
+  local water, food = math.floor(halfWater / 2), math.floor(halfFood / 2)
+  extra = { water = halfWater % 2 * HALF, food = halfFood % 2 * HALF }
   if order then order.water, order.food, order.extra = nil, nil, nil end
   order = ns.Supplies:Add(state.name, "whisper", nil,
-    { water = water > 0 and water or nil, food = food > 0 and food or nil, level = state.level })
+    { water = halfWater > 0 and water or nil, food = halfFood > 0 and food or nil, level = state.level })
   if not order then return false end
-  local into = food > water and "food" or "water"
-  order.extra = extra > 0 and { [into] = extra } or nil
+  if extra.water == 0 then extra.water = nil end
+  if extra.food == 0 then extra.food = nil end
+  order.extra = next(extra) and extra or nil
   order.sure = order.sure or {}
-  order.sure.water, order.sure.food = water > 0 or nil, food > 0 or nil
+  order.sure.water, order.sure.food = halfWater > 0 or nil, halfFood > 0 or nil
   ns.Dispense:OrderChanged(order)
   state.wants, state.auto, state.checked = "order", true, amount
   local text = phrase("wuAuto", { amount = money(amount), goods = goodsText(water, food, order.extra) })
-  local tip = rest >= per and phrase("wuTip", { tip = money(rest) })
-  if text and tip then text = text .. " " .. tip end
+  local add = rest > 0 and halves < ns.TRADE_SLOTS * 2 and phrase("wuHalf", { more = money(per - rest) })
+  local apart = ns.Portals:Any() and phrase("wuApart", { price = money(ns.db.profile.price) })
+  if text and add then text = text .. " " .. add end
+  if text and apart then text = text .. " " .. apart end
   whisper(text)
   ns.Log.Add("trade", state.name, "", string.format(L["walk-up trade: %s"], goodsText(water, food, order.extra)))
   ns.Changed()
@@ -204,7 +217,12 @@ function WalkUp:Quote()
   end
   local stacks, extra, _, per = fromGold(amount, price)
   state.stacks, state.extra = stacks, extra
-  if stacks > 0 and spendGold("water", amount, price) then return end
+  -- Exactly the price of a portal and not a word: ask, do not guess water.
+  if amount == ns.db.profile.price and ns.Portals:Any() then
+    local text = phrase("wuPortal", { amount = money(amount), options = ns.Portals:Choices() })
+    if text then return whisper(text) end
+  end
+  if (stacks > 0 or extra > 0) and spendGold(state.kind or "water", amount, price) then return end
   local filled = {
     amount = money(amount), stackPrice = money(price), missing = money(price - amount), stacks = stacksWord(stacks),
     extra = tostring(extra), count = tostring(stacks), half = tostring(math.ceil(stacks / 2)),
@@ -340,7 +358,13 @@ local function decide(said)
   elseif said.kinds == 0 and said.number and said.both then
     water, food = split(math.max(2, said.number))
   elseif said.kinds == 0 then
-    if said.both then water, food = split(math.max(2, budget)) else water = budget end
+    if said.both then
+      water, food = split(math.max(2, budget))
+    elseif state.kind == "food" then
+      food = budget
+    else
+      water = budget
+    end
   elseif said.waterAny and said.foodAny then
     water, food = split(math.max(2, budget))
   elseif said.waterAny then
@@ -770,6 +794,10 @@ function WalkUp:OnWhisper(msg)
     if offered() > ns.Supplies:Value(existing) then whisper(phrase("noThanksTip")) end
     return true
   end
+  -- A bare "yes" to what is going in already changes nothing.
+  if existing and said.yes and said.kinds == 0 and not said.number and not said.both and not said.more then
+    return true
+  end
   if existing and WalkUp.Change(existing, said, msg) then
     state.wants = "order"
     confirm(existing, existing.water or 0, existing.food or 0)
@@ -808,10 +836,20 @@ function WalkUp:OnWhisper(msg)
   return true
 end
 
+-- Not a word, only gold: what their class can use. No mana, no water.
+local DRY = { WARRIOR = true, ROGUE = true }
+
+local function kindFor()
+  local ok, _, class = pcall(UnitClass, "NPC")
+  if ok and ns.Text(class) and DRY[class] and ns.Supplies:Sells("food") then return "food" end
+  return ns.Supplies:Sells("water") and "water" or "food"
+end
+
 function WalkUp:Start()
   local trade = ns.Trade:Current()
   if not trade or not trade.name or not on() then return end
   local key = ns.Key(trade.name)
+  if ns.Tavern.Owns(key) then return end
   if ns.Customers:Find(key) or ns.Group:IsBlocked(key) or not ns.Test.Allows(key) then return end
   if ns.Supplies:Find(key) then
     -- They ordered before trading: only their gold is watched.
@@ -819,7 +857,7 @@ function WalkUp:Start()
     if offered() > 0 then schedule(self, "Recheck", SETTLE) end
     return
   end
-  state = { name = trade.name, key = key, level = trade.level }
+  state = { name = trade.name, key = key, level = trade.level, kind = kindFor() }
   if offered() > 0 then
     schedule(self, "Quote", SETTLE)
   else
@@ -857,8 +895,8 @@ function WalkUp:Recheck()
   local sure = order.sure or {}
   local counted = (order.water and sure.water) or (order.food and sure.food)
   if state.auto or not counted then
-    local kind = (order.water or 0) > 0 and (order.food or 0) > 0 and "both"
-      or (order.food or 0) > 0 and "food" or "water"
+    local hasWater, hasFood = ns.Supplies.Items(order, "water") > 0, ns.Supplies.Items(order, "food") > 0
+    local kind = hasWater and hasFood and "both" or hasFood and "food" or "water"
     if spendGold(kind, amount, price, order) then return end
   end
   local value = ns.Supplies:Value(order)
@@ -872,6 +910,12 @@ function WalkUp:Recheck()
   if more <= 0 then return end
   state.more = more
   whisper(phrase("tradeMore", { amount = money(amount), stacks = stacksWord(more) }))
+end
+
+-- They put gold in without a word and it is about to become food or water.
+function WalkUp:Deciding()
+  return state ~= nil and not state.wants and state.timer ~= nil and state.quoted == nil and offered() > 0
+    and current() ~= nil
 end
 
 function WalkUp:Active(key)

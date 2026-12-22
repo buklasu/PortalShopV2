@@ -97,7 +97,7 @@ end
 -- green done, yellow on its way, orange short of gold, red lost or failed.
 local ORANGE = { 1, 0.6, 0.25 }
 local OUTCOMES = {
-  { "took the portal without paying", "failed" }, { "left without paying", "failed" }, { "blocked", "failed" },
+  { "took the portal without paying", "failed" }, { "left, still looking", "lost" }, { "left without paying", "failed" }, { "blocked", "failed" },
   { "reported", "failed" }, { "already in another group", "lost" }, { "still in another group", "lost" },
   { "declined", "lost" }, { "no answer", "lost" }, { "dropped", "lost" }, { "removed", "lost" },
   { "no portal wanted", "lost" }, { "not invited", "lost" }, { "portal open", "paid" }, { "done", "paid" },
@@ -133,7 +133,7 @@ function TalkPanel.Outcome(talk)
   if customer then
     if Customers:HasPaid(customer) then return "paid" end
     if customer.paid > 0 then return "missing", Customers:Owed(customer) end
-    if customer.status == "unpaid" then return "failed" end
+    if customer.status == "unpaid" then return customer.looking and "lost" or "failed" end
     return "pending"
   end
   if ns.Supplies:Find(key) then return "pending" end
@@ -376,12 +376,34 @@ local function showTalk(talk)
   toBottom()
 end
 
+-- Who you trade with now: first in the list, and open, unless you are writing
+-- to someone else.
+local tradingWith
+
+local function tradePartner()
+  local trade = ns.Trade:Current()
+  local key = trade and trade.name and ns.Key(trade.name) or nil
+  if key == tradingWith then return key end
+  if key and not ns.Talk.Get(key) then return nil end
+  tradingWith = key
+  if key and not field:HasFocus() and ns.Templates.IsBlank(field:GetText() or "") then
+    selected = key
+    list:SetVerticalScroll(0)
+  end
+  return key
+end
+
 function TalkPanel:Refresh()
   pending = false
   if not panel or not panel:IsShown() then return end
   local talks = {}
+  local partner = tradePartner()
   for _, talk in ipairs(ns.Talk.All()) do
-    if shown(talk) then talks[#talks + 1] = talk end
+    if partner and talk.key == partner then
+      table.insert(talks, 1, talk)
+    elseif shown(talk) then
+      talks[#talks + 1] = talk
+    end
   end
   local inList = false
   for _, talk in ipairs(talks) do

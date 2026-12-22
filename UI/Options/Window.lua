@@ -26,14 +26,24 @@ local function shopFooter(holder)
   return FOOT_PAD + RESET_WIDTH + 8 + SETUP_WIDTH + FOOT_PAD
 end
 
+-- The column is as tall as the page: the coin sound sits on the Trades page and
+-- the runes share the Group card.
+local function groupEntries()
+  local list = {}
+  for _, entry in ipairs(Settings.GROUP) do
+    if entry.key ~= "paidSound" then list[#list + 1] = entry end
+  end
+  for _, entry in ipairs(Settings.RUNES) do list[#list + 1] = entry end
+  return list
+end
+
 local function shopPage(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Card(L["Price and key"], Kit.Shop.Fields)
   left:Section(L["Customers"], Kit.Shop.Customers())
   left:Section(L["Mage network"], Settings.NETWORK)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
-  right:Section(L["Group"], Settings.GROUP)
-  right:Section(L["Runes"], Settings.RUNES)
+  right:Section(L["Group"], groupEntries())
   right:Section(L["Guild & friends"], Settings.GUILD)
   right:Section(L["Window"], Settings.WINDOW)
 end
@@ -77,6 +87,15 @@ ns.Hub:AddPage({
 ns.Hub:AddPage({
   key = "chat", name = L["Chat"], subtitle = L["Words that make PortalShop skip a request."],
   note = L["Saved as you type."], build = Kit.Chat.Build, show = Kit.RefreshAll,
+})
+
+ns.Hub:AddPage({
+  key = "trade", name = L["Trades"], subtitle = L["Trade, Trade, Accept: faster and without looking for the buttons."],
+  note = SAVED, build = Kit.Trade.Build, show = Kit.RefreshAll,
+})
+ns.Hub:AddPage({
+  key = "tavern", name = "Inn Finder", subtitle = "Scroll of Liminal Passage: tips and ready messages.",
+  note = SAVED, build = Kit.Tavern.Build, show = Kit.RefreshAll,
 })
 
 function Options:Toggle()

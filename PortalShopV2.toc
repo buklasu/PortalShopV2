@@ -87,6 +87,7 @@ Features\Stock.lua
 Features\Messages.lua
 Features\Group.lua
 Features\Pickup.lua
+Features\Tavern.lua
 Features\Trust.lua
 Features\Reports.lua
 Features\Freeload.lua
@@ -101,8 +102,11 @@ Features\Trade.lua
 Features\Dispense.lua
 Features\WalkUp.lua
 Features\SteamDeck.lua
+Features\TradeGuide.lua
 Features\FriendSupply.lua
 Features\Conjure.lua
+Features\Mana.lua
+Features\Help.lua
 Features\Ads.lua
 Features\Demo.lua
 Features\Trace.lua
@@ -111,9 +115,11 @@ UI\Theme.lua
 UI\Widgets.lua
 UI\Secure.lua
 UI\CastButton.lua
+UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua
 UI\TalkPanel.lua
+UI\TavernPanel.lua
 UI\TestPanel.lua
 UI\Hub.lua
 UI\Settings.lua
@@ -123,6 +129,8 @@ UI\Options\Ads.lua
 UI\Options\Whispers.lua
 UI\Options\Supplies.lua
 UI\Options\Chat.lua
+UI\Options\Tavern.lua
+UI\Options\Trade.lua
 UI\Options\Window.lua
 UI\BlizzardOptions.lua
 UI\Earnings\Kit.lua

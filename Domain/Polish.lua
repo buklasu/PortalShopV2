@@ -32,6 +32,19 @@ Polish.WHISPERS = {
   thanksOpen = { "{city} stoi, klikaj, byku!" },
   open = { "Portal do {city} stoi. Szerokiej drogi, byku!" },
   noRunes = { "Sorry mordo, skończyły mi się runy." },
+  stillLooking = { "Dalej szukasz portalu do {city}? {price}. Napisz, to cię zaproszę." },
+  ownParty = { "Sorki mordo, nie wbiję do twojej grupy, mam swoje party z klientami. Grupa niepotrzebna: podejdź i otwórz handel. Stoję w {where} koło banku, na głównej drodze między kaktusem a ogniskiem." },
+  ownPartyPortal = { "Sorki mordo, nie wbiję do twojej grupy, mam swoje party z klientami. Wyjdź z grupy i napisz, to cię zaproszę. Stoję w {where} koło banku, na głównej drodze między kaktusem a ogniskiem." },
+  mapPin = { "Kliknij, tu stoję: {pin}" },
+  portalAgain = { "Portal zgasł, zanim wszedłeś. Zaraz stawiam ci nowy, bez dopłaty." },
+  paidRight = { "Racja, zapłaciłeś. Twój portal jest następny." },
+  whereSpot = { "Jestem w {where}, na głównej drodze między kaktusem a ogniskiem, kawałek od banku w stronę bramy. Szukaj {me}." },
+  waitPortal = { "Dzięki, mordo! Poczekaj: ten otwarty portal jest do {there}. Twój do {city} będzie następny." },
+  noGoldYet = { "To będzie {missing}, wrzuć złoto do handlu." },
+  openTwo = { "{city} już stoi. Sprawdź nazwę, bo stoi też {there}!" },
+  whereCity = { "Jestem w {where}. Szukaj {me} albo zerknij na mapę, jak będziesz w grupie." },
+  wrongPortal = { "Sorki, mordo! Kliknąłeś portal do {there}, a miał być {city}. Nie dam rady po ciebie skoczyć, mam tu tłum ludzi. Następnym razem zerknij na nazwę portalu, jest podpisany." },
+  wrongPortalMaybe = { "Sorki, mordo! Jak stoją dwa portale, łatwo pomylić. Nie dam rady po ciebie skoczyć, mam tu tłum ludzi. Następnym razem zerknij na nazwę portalu, jest podpisany." },
   wrongCity = { "Jesteś w {zone}, a ja w {where}, stąd cię nie przerzucę. Wyjdź z grupy, mordo." },
   comeHere = { "Jestem w {where}. Podejdź do mnie, to cię przerzucę." },
   pickupComing = { "Lecę po ciebie, mordo. Czekaj w karczmie!" },
@@ -47,6 +60,10 @@ Polish.WHISPERS = {
   },
   wuFree = { "Siema mordo! Woda, żarcie czy mix? Ile stacków?" },
   waterPortal = { "Spoko mordo, tym razem luz. Na przyszłość: woda i portal to osobne sprawy." },
+  wuHalf = { "Dorzuć {more} i masz pół stacka więcej." },
+  wuApart = { "Portal osobno, {price}." },
+  wuPortal = { "{amount} to portal. Gdzie lecisz: {options}? Czy wolisz wodę albo żarcie?" },
+  dealNo = { "Sorki, u mnie {price}. Jak za drogo, może inny mag zrobi taniej." },
   wuAuto = { "Leci {goods}, mordo. Wolisz żarcie albo mix? Napisz." },
   wuAsk = { "Siema mordo! Woda czy żarcie? Ile stacków ci dać?" },
   wuReady = { "Leci {goods}, klikaj accept, byku!" },
@@ -91,7 +108,9 @@ function Polish.Goods(water, food, extra)
   for _, item in ipairs({ { "water", water }, { "food", food } }) do
     local kind, count = item[1], item[2] or 0
     local more = extra[kind] or 0
-    if count > 0 then
+    if more == 10 then
+      parts[#parts + 1] = (count > 0 and Polish.Stacks(count) .. " i pół " or "pół stacka ") .. KINDS[kind]
+    elseif count > 0 then
       parts[#parts + 1] = Polish.Stacks(count) .. " " .. KINDS[kind] .. (more > 0 and (" + " .. more .. " szt.") or "")
     elseif more > 0 then
       parts[#parts + 1] = more .. " szt. " .. KINDS[kind]

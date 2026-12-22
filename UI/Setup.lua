@@ -40,8 +40,8 @@ local STEPS = {
   },
   {
     title = L["Your portal key"],
-    text = L["Once someone has paid, this key opens their portal. Type one like F5, or leave it empty and click the button in the window."],
-    fields = { { L["Portal key"], function() return profile().castKey end, Settings.SetKey } },
+    text = L["Once someone has paid, this key opens their portal. Click the field and press a key or a gamepad button, or leave it empty and click the button in the window."],
+    fields = { { L["Portal key"], function() return profile().castKey end, Settings.SetKey, key = true } },
   },
   {
     title = L["Food and water"],
@@ -81,7 +81,7 @@ local function fieldRow(col, spec)
   local label = UI.Label(col.parent, 14, C.text)
   label:SetPoint("TOPLEFT", col.x, -(col.y + 8))
   label:SetText(spec[1])
-  local box = Kit.Field(col.parent, col.x + Kit.COLUMN - FIELD_WIDTH, col.y + 1, FIELD_WIDTH, spec[2], spec[3], spec[4])
+  local box = (spec.key and Kit.KeyField or Kit.Field)(col.parent, col.x + Kit.COLUMN - FIELD_WIDTH, col.y + 1, FIELD_WIDTH, spec[2], spec[3], spec[4])
   boxes[#boxes + 1] = box
   col:Take(Kit.FIELD_HEIGHT + 8)
 end

@@ -26,7 +26,8 @@ end
 
 function Stock.Count(entry)
   if not entry then return 0 end
-  return math.max(0, ns.ItemCount(entry.item) - Stock.Reserve(entry))
+  -- Yours are not stock, and only whole and half stacks are sold.
+  return math.floor(math.max(0, ns.ItemCount(entry.item) - Stock.Reserve(entry)) / 10) * 10
 end
 
 function Stock.Name(entry)

@@ -10,6 +10,9 @@ local KEEP_AFTER_CLOSE = 2
 local MONEY_SETTLE = 0.5
 
 local current
+local owedFor, touched
+local NO_GOLD_AFTER = 5
+local offer, offerAt = 0, -100
 
 local function thankForTip(customer)
   if ns.db.profile.paidSound then ns.PlayCoins() end
@@ -116,6 +119,7 @@ function Trade:CheckShort()
 end
 
 function Trade:MoneyChanged()
+  touched()
   self:Read()
   if shortTimer then self:CancelTimer(shortTimer) end
   shortTimer = self:ScheduleTimer("CheckShort", SHORT_SETTLE)
@@ -139,6 +143,8 @@ function Trade:TRADE_SHOW()
   if not name and TradeFrameRecipientNameText then name = ns.Text(TradeFrameRecipientNameText:GetText()) end
   current = { name = name, offered = 0, given = 0, before = GetMoney(), level = ns.UnitLevel("NPC") }
   self:Read()
+  local trade = current
+  self:ScheduleTimer(function() self:AskGold(trade) end, NO_GOLD_AFTER)
   ns.Changed()
 end
 
@@ -194,6 +200,12 @@ local function settle(trade, amount)
     local value = Trade.Value(goods, ns.Key(trade.name))
     local customer = Customers:Find(ns.Key(trade.name))
     local forGoods = customer and math.max(0, math.min(amount, value)) or math.max(0, amount)
+    -- Food or water alone for less: your Accept made that the price.
+    if not customer and amount > 0 and amount < value and ns.db.profile.acceptIsDeal ~= false then
+      local text = ns.Messages:Line("dealOnce", { fullPrice = ns.Money.Text(value) }, ns.Key(trade.name))
+      if text then ns.Messages:Whisper(trade.name, text) end
+      value = amount
+    end
     ns.Supplies:Sold(trade.name, goods, forGoods, value, customer ~= nil)
     amount = amount - forGoods
     if customer and amount <= 0 and not Customers:HasPaid(customer) then ns.Messages:Reply(customer, "short", 5) end
@@ -227,13 +239,98 @@ local function goodsLine(trade, customer)
   return string.format(L["%s gets %s and offers %s"], who, table.concat(parts, " + "), ns.Money.Text(trade.offered))
 end
 
-local function owedFor(trade, customer)
+function owedFor(trade, customer)
   local value = Trade.Value(trade.goods, trade.name and ns.Key(trade.name))
   if customer then return ns.Customers:Owed(customer) + value end
   if value > 0 then return value end
   local order = ns.Supplies:Find(ns.Key(trade.name))
   if order then return ns.Supplies:Value(order) end
   return Customers:Price({})
+end
+
+-- Goes up every time gold or goods in the trade change.
+function Trade.Offer()
+  return offer
+end
+
+function touched()
+  offer, offerAt = offer + 1, GetTime()
+end
+
+-- A customer or buyer whose gold in the trade is less than what they owe.
+function Trade:Underpaid(gone)
+  local trade = current
+  if not trade or trade.closed or not trade.name or ns.TipsOnly() then return false end
+  local key = ns.Key(trade.name)
+  local customer, order = Customers:Find(key), ns.Supplies:Find(key)
+  if not customer and not order then return false end
+  local owed = owedFor(trade, customer)
+  if not customer then owed = owed - (order.paid or 0) end
+  -- With the window already gone the game says 0: the last amount seen counts.
+  local offered = not gone and ns.TradeMoney() or trade.offered or 0
+  if offered >= owed then return false end
+  return true, offered, owed
+end
+
+local saidNo = {}
+
+-- They haggle with the trade still open: what to answer is decided by your
+-- Accept or Cancel, not by the shop.
+function Trade:Haggling(key)
+  if saidNo[key] and GetTime() - saidNo[key] < 60 then return true end
+  return current ~= nil and not current.closed and current.name ~= nil and ns.Key(current.name) == key
+    and self:Underpaid() == true
+end
+
+-- You pressed Cancel on too little gold: say so, once per amount.
+function Trade:Refused()
+  local short, offered, owed = self:Underpaid(true)
+  if not short or offered <= 0 or current.refused == offered then return end
+  current.refused = offered
+  local key = ns.Key(current.name)
+  saidNo[key] = GetTime()
+  local text = ns.Messages:Line("dealNo", { price = ns.Money.Text(owed) }, key)
+  if text then ns.Messages:Whisper(current.name, text) end
+  ns.Log.Add("trade", current.name, "", string.format(L["you said no to %s"], ns.Money.Text(offered)))
+end
+
+-- The trade window goes away by your own hand (Cancel, the cross, Esc or B)
+-- or because the game closes it: only the first is a no.
+local function byGame()
+  local ok, stack = pcall(debugstack or function() return "" end, 2, 30, 30)
+  return ok and type(stack) == "string" and string.find(stack, "OnEvent", 1, true) ~= nil
+end
+
+local function windowGone()
+  if not current or current.closed or current.done or TradeFrame:IsShown() or byGame() then return end
+  Trade:Refused()
+end
+
+-- Cancel in the small Accept window. It also closes on Accept and when the
+-- offer changes, so look a moment later.
+function Trade:SmallCancel()
+  local trade, seen = current, offer
+  if not trade or trade.closed or GetTime() - offerAt < 0.5 then return end
+  self:ScheduleTimer(function()
+    if trade ~= current or trade.closed or trade.done or trade.frozen or seen ~= offer then return end
+    self:Refused()
+  end, 0.4)
+end
+
+function Trade:ItemChanged()
+  touched()
+  self:Read()
+end
+
+-- Nothing in at all after a while: say what it costs, once per trade.
+function Trade:AskGold(trade)
+  if trade ~= current or trade.closed or not self:Underpaid() then return end
+  if (ns.TradeMoney() or trade.offered or 0) > 0 then return end
+  local key = ns.Key(trade.name)
+  local customer, order = Customers:Find(key), ns.Supplies:Find(key)
+  local owed = owedFor(trade, customer) - (not customer and order and order.paid or 0)
+  local text = ns.Messages:Line("noGoldYet", { missing = ns.Money.Text(owed) }, key)
+  if text then ns.Messages:Whisper(trade.name, text) end
 end
 
 local function tooHigh(trade)
@@ -294,10 +391,12 @@ function Trade:OnEnable()
   self:RegisterEvent("TRADE_SHOW")
   self:RegisterEvent("TRADE_MONEY_CHANGED", "MoneyChanged")
   self:RegisterEvent("TRADE_ACCEPT_UPDATE")
-  self:RegisterEvent("TRADE_PLAYER_ITEM_CHANGED", "Read")
-  self:RegisterEvent("TRADE_TARGET_ITEM_CHANGED", "Read")
+  self:RegisterEvent("TRADE_PLAYER_ITEM_CHANGED", "ItemChanged")
+  self:RegisterEvent("TRADE_TARGET_ITEM_CHANGED", "ItemChanged")
   self:RegisterEvent("TRADE_CLOSED", "Close")
   self:RegisterEvent("TRADE_REQUEST_CANCEL", "Close")
   self:RegisterEvent("UI_INFO_MESSAGE")
+  pcall(self.RegisterEvent, self, "SECURE_TRANSFER_CANCEL", "SmallCancel")
+  if TradeFrame and TradeFrame.HookScript then TradeFrame:HookScript("OnHide", windowGone) end
   self:RegisterEvent("UI_ERROR_MESSAGE")
 end

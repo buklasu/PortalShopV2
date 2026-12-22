@@ -194,6 +194,7 @@ end
 
 -- Every whisper the addon sends passes here.
 local sendWhisper = ns.SendWhisper
+ns.RawWhisper = sendWhisper
 function ns.SendWhisper(text, to)
   local who = manual and "me" or "auto"
   if to and text then
@@ -245,6 +246,7 @@ local function incoming(text, sender, via)
   if not text or not sender then return end
   local key = ns.Key(sender)
   if key == ns.playerKey then return end
+  if ns.Tavern.Owns(key) then return end
   if Talk.Has(key) and (via == "whisper" or Talk.Active(key)) then
     Talk.Add(sender, "them", text, via)
     return
@@ -269,7 +271,7 @@ end
 -- What you typed yourself in the chat box to someone in a conversation.
 function Talk:CHAT_MSG_WHISPER_INFORM(_, text, to)
   text, to = ns.Text(text), ns.Text(to)
-  if not text or not to then return end
+  if not text or not to or ns.Tavern.Owns(ns.Key(to)) then return end
   local echo = echoes[echoId(to, text)]
   if echo and GetTime() - echo.at < ECHO_SECONDS * 6 then return end
   local talk = Talk.Get(ns.Key(to))
@@ -286,6 +288,7 @@ local function hideIncoming(_, _, text, sender)
   sender = ns.Text(sender)
   if not sender then return false end
   local key = ns.Key(sender)
+  if ns.Tavern.Owns(key) then return false end
   local talk = Talk.Get(key)
   if talk and talk.chatAt and (not talk.panelAt or talk.chatAt > talk.panelAt)
     and time() - talk.chatAt < ACTIVE_SECONDS then

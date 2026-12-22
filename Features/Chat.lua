@@ -304,6 +304,7 @@ local function wantsItFree(msg)
 end
 
 function Chat:OnWhisper(msg)
+  if ns.Help:Answer(msg) then return end
   if wantsItFree(msg) then return end
   if ns.WalkUp and (ns.WalkUp:OnWhisper(msg) or ns.WalkUp:ChangeOrder(msg) or ns.WalkUp:Generic(msg)) then return end
   local parsed = Parser.Parse(msg.text)
@@ -374,6 +375,7 @@ function Chat:OnCustomerChat(customer, msg, where)
 end
 
 function Chat:OnGroup(msg)
+  if ns.Help:Answer(msg) then return end
   if ns.WalkUp and ns.WalkUp:OnGroupChat(msg) then return end
   local customer = Customers:Find(msg.key)
   if not customer then return end
@@ -391,6 +393,7 @@ local function answerInvite(sender)
   if ns.Group:IsBlocked(key) then return ns.Group:TellBlocked(sender, key) end
   if not ns.Portals:CanPort() then return end
   local known = Customers:Find(key)
+  if not known and ns.Supplies:Find(key) then return ns.Help.TellOwnParty(sender, false) end
   local customer = known or Customers:Add(sender, "invite")
   if customer.unit then return end
   if ns.Group:MustPayFirst(customer) then return ns.Group:AskPayFirst(customer) end
@@ -412,7 +415,7 @@ end
 function Chat:PARTY_INVITE_REQUEST(_, sender)
   if not ns.Session:IsOpen() or not ns.db.profile.declineInvites or not ns.Portals:Any() then return end
   sender = ns.Text(sender)
-  if not sender or not ns.Test.AllowsName(sender) then return end
+  if not sender or ns.Tavern.Owns(ns.Key(sender)) or not ns.Test.AllowsName(sender) then return end
   ns.DeclineInvite()
   C_Timer.After(INVITE_WAIT, function() answerInvite(sender) end)
 end
@@ -469,6 +472,11 @@ function Chat:CHAT_MSG_SYSTEM(_, message)
   end
   if ns.Session:IsOpen() and string.find(string.lower(message), "join", 1, true) then
     log("debug", "", message, L["system line with join"])
+  end
+  local busy = BUSY and string.match(message, BUSY)
+  if busy and ns.Supplies:Find(ns.Key(busy)) and not Customers:Find(ns.Key(busy)) then
+    ns.Help.TellOwnParty(ns.Supplies:Find(ns.Key(busy)).name, false)
+    return
   end
   for _, rule in ipairs(SYSTEM) do
     local name = rule.pattern and string.match(message, rule.pattern)

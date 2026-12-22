@@ -38,7 +38,7 @@ function FriendSupply:TRADE_SHOW()
   if not name and TradeFrameRecipientNameText then name = ns.Text(TradeFrameRecipientNameText:GetText()) end
   if not name then return end
   local key = ns.Key(name)
-  if not eligible(key) or ns.Supplies:Find(key) or ns.Customers:Find(key) then return end
+  if ns.Tavern.Owns(key) or not eligible(key) or ns.Supplies:Find(key) or ns.Customers:Find(key) then return end
   local _, class = UnitClass("NPC")
   local plan = BY_CLASS[class or ""]
   if not plan then return end

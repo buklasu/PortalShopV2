@@ -29,7 +29,7 @@ local MINUTE, HOUR = 60, 3600
 local DEFAULT_POINT = { "CENTER", UIParent, "CENTER", 0, 40 }
 
 local GROUPS = {
-  { title = L["Selling"], keys = { "shop", "whispers", "ads", "supplies", "chat" } },
+  { title = L["Selling"], keys = { "shop", "whispers", "ads", "supplies", "chat", "trade", "tavern" } },
   { title = L["Records"], keys = { "earnings", "log", "blocked" } },
 }
 

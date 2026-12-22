@@ -13,7 +13,10 @@ local PAD = 14
 local INNER = WIDTH - PAD * 2
 local HERO_TOP = 62
 local HERO_HEIGHT = 104
-local STRIP_TOP = HERO_TOP + HERO_HEIGHT + 8
+local STRIP_BASE = HERO_TOP + HERO_HEIGHT + 8
+local function stripTop()
+  return STRIP_BASE + (ns.ManaBar.Shown() and ns.ManaBar.HEIGHT + 8 or 0)
+end
 local SEG_HEIGHT = 40
 local SEG_GAP = 6
 local SEGS_PER_LINE = 4
@@ -27,6 +30,7 @@ local CARD_HEAD = 26
 local CARD_BOTTOM = 2
 local ROWS = 8
 local MIN_ROWS = 6
+local FEWEST_ROWS = 3
 local GHOST_ALPHA = 0.015
 local PULSE_LOW = 0.45
 local PULSE_TIME = 1.2
@@ -51,6 +55,7 @@ local STAT_COIN = 14
 local STAT_SIZE, STAT_TEXT_SIZE = 18, 13
 local CHIP_WIDTH, CHIP_HEIGHT = 78, 24
 local HEAD_ICON = 16
+local HEAD_BUTTON = 24
 local TICK = 0.5
 local MINUTE, HOUR = 60, 3600
 local DEFAULT_POINT = { "CENTER", UIParent, "CENTER", 320, 60 }
@@ -119,7 +124,7 @@ local function layoutCell(cell, index, count)
   cell.label:SetWidth(width - SEG_ICON - 20)
   cell:ClearAllPoints()
   cell:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + column * (width + SEG_GAP),
-    -(STRIP_TOP + line * (SEG_HEIGHT + SEG_GAP)))
+    -(stripTop() + line * (SEG_HEIGHT + SEG_GAP)))
 end
 
 local function conjureCellsFor(shown)
@@ -252,7 +257,10 @@ local STATUS = {
     if customer.paid == 0 then return L["Left the group"], C.dim end
     return L["Paid, left the group"], C.gold
   end,
-  unpaid = function() return L["Left without paying"], C.bad end,
+  unpaid = function(customer)
+    if customer.looking then return L["Left, still looking"], C.dim end
+    return L["Left without paying"], C.bad
+  end,
   ported = function() return L["Portal open"], C.accent end,
   paid = function(customer)
     if ns.TipsOnly() then
@@ -564,7 +572,7 @@ local function placeEmpty(text, y)
   emptyText:Show()
 end
 
-local function showGhosts(y, shown)
+local function showGhosts(y, shown, most)
   for i = 1, MIN_ROWS do
     local ghost = ghosts[i]
     if not ghost then
@@ -575,18 +583,34 @@ local function showGhosts(y, shown)
     end
     ghost:ClearAllPoints()
     ghost:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(y + (i - 1) * ROW_HEIGHT))
-    ghost:SetShown(i > shown)
+    ghost:SetShown(i > shown and i <= most)
   end
 end
 
-local function refreshRows(y)
+-- As many rows as fit above the bottom of the screen (small on a Steam Deck);
+-- the rest is counted under the list.
+local function rowsThatFit(above)
+  local room
+  if ns.db.profile.position then
+    room = frame:GetTop()
+  else
+    room = UIParent:GetHeight() / frame:GetScale() - 2 * DEFAULT_POINT[5]
+  end
+  if not room then return ROWS end
+  room = room - above - CARD_BOTTOM - FOOTER_GAP - FOOTER_HEIGHT - CREDIT_ROW - MORE_HEIGHT
+  return math.max(FEWEST_ROWS, math.min(ROWS, math.floor(room / ROW_HEIGHT)))
+end
+
+local function refreshRows(y, above)
   local queue, orders = Customers:Visible(), ns.Supplies:Visible()
   local total = #queue + #orders
-  local floor = y + MIN_ROWS * ROW_HEIGHT - (ROW_HEIGHT - ROW_TILE)
-  showGhosts(y, math.min(total, ROWS))
+  local most = rowsThatFit(above + y)
+  local floor = y + math.min(MIN_ROWS, most) * ROW_HEIGHT - (ROW_HEIGHT - ROW_TILE)
+  showGhosts(y, math.min(total, most), most)
   for i = 1, ROWS do
     local row = rows[i] or buildRow(i)
     local customer, order = queue[i], orders[i - #queue]
+    if i > most then customer, order = nil, nil end
     row.customer, row.order = customer, not customer and order or nil
     if customer then
       showRow(row, customer, y + (i - 1) * ROW_HEIGHT)
@@ -597,15 +621,15 @@ local function refreshRows(y)
     end
   end
   refreshCaption(#queue)
-  local shown = math.min(total, ROWS)
+  local shown = math.min(total, most)
   if shown == 0 then
     placeEmpty(ns.Session:IsOpen() and L["Nobody is waiting."] or L["Shop is closed. Turn it on to start."], y)
     return math.max(floor, y + EMPTY_HEIGHT)
   end
   emptyText:Hide()
   y = y + shown * ROW_HEIGHT - (ROW_HEIGHT - ROW_TILE)
-  if total <= ROWS then return math.max(floor, y) end
-  placeEmpty(string.format(L["+%d more waiting"], total - ROWS), y - 4)
+  if total <= most then return math.max(floor, y) end
+  placeEmpty(string.format(L["+%d more waiting"], total - most), y - 4)
   return math.max(floor, y + MORE_HEIGHT)
 end
 
@@ -624,6 +648,7 @@ local function tripText()
 end
 
 local function refreshHeader()
+  header.tavern.unread:SetShown(ns.Tavern:Unread())
   local open = ns.Session:IsOpen() or ns.Demo:Active()
   local away = open and ns.Pickup:OnTrip() and not ns.Demo:Active()
   header.toggle.Set(open, away)
@@ -669,6 +694,23 @@ local function refreshFooter()
   footer.post:SetShown(ns.db.profile.autoAd ~= true)
 end
 
+-- The mana bar can be turned off: everything under it moves up.
+local manaShown
+local function placeMana()
+  ns.ManaBar:Refresh()
+  local wanted = ns.ManaBar.Shown()
+  if wanted == manaShown then return end
+  ns.Secure.Run("manaBar", function()
+    manaShown = wanted
+    ns.ManaBar.Frame():SetShown(wanted)
+    strip:ClearAllPoints()
+    strip:SetPoint("TOPLEFT", PAD, -stripTop())
+    rebuildCells()
+    ns.ManaBar:Marks()
+    ns.ManaBar:Refresh()
+  end)
+end
+
 function MainWindow:Refresh()
   if not frame or not frame:IsShown() then return end
   refreshHeader()
@@ -676,7 +718,8 @@ function MainWindow:Refresh()
   refreshFooter()
   refreshConjure()
   refreshStrip()
-  local top = STRIP_TOP + stripHeight + CARD_GAP
+  placeMana()
+  local top = stripTop() + stripHeight + CARD_GAP
   local trading = ns.TradeBox.Refresh()
   list:ClearAllPoints()
   if trading then
@@ -685,7 +728,7 @@ function MainWindow:Refresh()
   else
     list:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
   end
-  local y = refreshRows(refreshNotice(CARD_HEAD)) + CARD_BOTTOM
+  local y = refreshRows(refreshNotice(CARD_HEAD), top) + CARD_BOTTOM
   ns.Secure.Run("height", function()
     list:SetHeight(y)
     frame:SetHeight(top + y + FOOTER_GAP + FOOTER_HEIGHT + CREDIT_ROW)
@@ -749,16 +792,16 @@ local function buildHeader()
   header.state:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
   local close = UI.Close(frame, function() MainWindow:Toggle() end)
   close:SetPoint("TOPRIGHT", -8, -14)
-  local options = UI.IconButton(frame, 28, "options", HEAD_ICON)
-  options:SetPoint("RIGHT", close, "LEFT", -2, 0)
+  local options = UI.IconButton(frame, HEAD_BUTTON, "options", HEAD_ICON)
+  options:SetPoint("RIGHT", close, "LEFT", -1, 0)
   options:SetScript("OnClick", function() ns.Options:Toggle() end)
   UI.Tooltip(options, L["Options"])
-  local earnings = UI.IconButton(frame, 28, "earnings", HEAD_ICON)
-  earnings:SetPoint("RIGHT", options, "LEFT", -2, 0)
+  local earnings = UI.IconButton(frame, HEAD_BUTTON, "earnings", HEAD_ICON)
+  earnings:SetPoint("RIGHT", options, "LEFT", -1, 0)
   earnings:SetScript("OnClick", function() ns.Earnings:Toggle() end)
   UI.Tooltip(earnings, L["Earnings"], L["What you made each day."])
-  local unstick = UI.IconButton(frame, 28, "trade", HEAD_ICON)
-  unstick:SetPoint("RIGHT", earnings, "LEFT", -2, 0)
+  local unstick = UI.IconButton(frame, HEAD_BUTTON, "trade", HEAD_ICON)
+  unstick:SetPoint("RIGHT", earnings, "LEFT", -1, 0)
   unstick:SetScript("OnClick", function()
     if ns.Dispense and ns.Dispense.Stop then ns.Dispense:Stop() end
     if ClearCursor then pcall(ClearCursor) end
@@ -775,12 +818,19 @@ local function buildHeader()
   end)
   UI.Tooltip(unstick, L["Fix trade"],
     L["Closes a stuck trade window and drops anything held on the cursor. Nothing is traded."])
-  local tester = UI.IconButton(frame, 28, "test", HEAD_ICON)
-  tester:SetPoint("RIGHT", unstick, "LEFT", -2, 0)
+  local tester = UI.IconButton(frame, HEAD_BUTTON, "test", HEAD_ICON)
+  tester:SetPoint("RIGHT", unstick, "LEFT", -1, 0)
   tester:SetScript("OnClick", function() ns.TestPanel:Toggle() end)
   UI.Tooltip(tester, L["Tester mode"], L["Serve only the friends you tick, with no ads. To try things out with them."])
+  local tavern = UI.IconButton(frame, HEAD_BUTTON, "tavern", HEAD_ICON)
+  tavern:SetPoint("RIGHT", tester, "LEFT", -1, 0)
+  tavern:SetScript("OnClick", function() ns.TavernPanel:Toggle() end)
+  UI.Tooltip(tavern, "Inn Finder", "Find someone at an inn far away, tip them and use a scroll to get there.")
+  tavern.unread = UI.Dot(tavern, 6, "OVERLAY", C.accent)
+  tavern.unread:SetPoint("TOPRIGHT", -2, -2)
+  header.tavern = tavern
   header.toggle = buildChip()
-  header.toggle:SetPoint("RIGHT", tester, "LEFT", -8, 0)
+  header.toggle:SetPoint("RIGHT", tavern, "LEFT", -6, 0)
   UI.Tooltip(header.toggle, L["Shop"],
     L["Open: whispers and chat requests are answered and invited. Closed: nothing is sent."])
   local rule = frame:CreateTexture(nil, "BORDER")
@@ -793,7 +843,7 @@ end
 local function buildStrip()
   strip = CreateFrame("Frame", nil, frame)
   strip:SetSize(INNER, stripHeight)
-  strip:SetPoint("TOPLEFT", PAD, -STRIP_TOP)
+  strip:SetPoint("TOPLEFT", PAD, -stripTop())
 end
 
 local function buildList()
@@ -922,6 +972,7 @@ local function build()
   UI.Window(frame)
   buildHeader()
   ns.CastButton:Build(frame, INNER, HERO_HEIGHT):SetPoint("TOPLEFT", PAD, -HERO_TOP)
+  ns.ManaBar.Build(frame, INNER):SetPoint("TOPLEFT", PAD, -STRIP_BASE)
   buildStrip()
   buildList()
   buildFooter()

@@ -4,7 +4,7 @@ local L = ns.L
 local Supplies = ns.addon:NewModule("Supplies", "AceTimer-3.0")
 ns.Supplies = Supplies
 
-local MAX_ORDERS = 10
+local MAX_ORDERS = 40
 local TICK_EVERY = 5
 local EXPIRY = { whisper = 600, channel = 180 }
 local DEFAULT_EXPIRY = 600
@@ -43,6 +43,7 @@ function Supplies:Invite(order)
   if ns.db.profile.inviteSupply == false or order.demo or ns.Demo:Active() then return false end
   if ns.Group:Has(order.key) or order.declined then return false end
   if not ns.Session:IsOpen() then return notInvited(order, L["shop is closed"]) end
+  if ns.Help.Grouped(order.key) then return notInvited(order, L["in their own group"]) end
   if ns.Customers:Find(order.key) then return notInvited(order, L["already a portal customer"]) end
   if not inStock(order) then return notInvited(order, L["none in your bags yet"]) end
   local trade = ns.Trade:Current()
@@ -127,8 +128,31 @@ local function fill(order, supply)
   if supply.level then order.level = supply.level end
 end
 
-function Supplies.Level(order, kind)
+-- The level they named themselves.
+function Supplies.Named(order, kind)
   return order.levels and order.levels[kind] or order.level
+end
+
+-- Their own level, once it can be seen: trading with you or in your group.
+local seenLevel = {}
+
+function Supplies.SeenLevel(key)
+  if not key then return nil end
+  local trade = ns.Trade and ns.Trade:Current()
+  if trade and trade.level and trade.name and ns.Key(trade.name) == key then
+    seenLevel[key] = trade.level
+  elseif not seenLevel[key] and ns.Group:Has(key) then
+    for _, unit in ipairs(ns.GroupUnits()) do
+      local name = ns.UnitFullName(unit)
+      if name and ns.Key(name) == key then seenLevel[key] = ns.UnitLevel(unit) end
+    end
+  end
+  return seenLevel[key]
+end
+
+-- What the food and water has to be for: the level they named, or their own.
+function Supplies.Level(order, kind)
+  return Supplies.Named(order, kind) or Supplies.SeenLevel(order.key)
 end
 
 function Supplies.Floor(kind, level)
@@ -264,6 +288,8 @@ end
 local function expired(order, on, now, trading)
   if order.demo then return false end
   if not on then return true end
+  -- Still waiting in your group for a portal: they will pay for both.
+  if ns.Group:Has(order.key) and ns.Customers:Find(order.key) then return false end
   return order.key ~= trading and now - order.since > (EXPIRY[order.source] or DEFAULT_EXPIRY)
 end
 

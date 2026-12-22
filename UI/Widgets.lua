@@ -247,6 +247,24 @@ function UI.Tooltip(widget, title, body, note)
   widget:HookScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+-- Key names people know: PADRSHOULDER is R1, SHIFT-F5 is S-F5.
+local PAD_NAMES = {
+  PAD1 = "A", PAD2 = "B", PAD3 = "X", PAD4 = "Y", PADLSHOULDER = "L1", PADRSHOULDER = "R1", PADLTRIGGER = "L2",
+  PADRTRIGGER = "R2", PADLSTICK = "L3", PADRSTICK = "R3", PADDUP = "D-Up", PADDDOWN = "D-Down", PADDLEFT = "D-Left",
+  PADDRIGHT = "D-Right", PADFORWARD = "Menu", PADBACK = "View", PADSYSTEM = "Steam", PADSOCIAL = "Share",
+  PADPADDLE1 = "P1", PADPADDLE2 = "P2", PADPADDLE3 = "P3", PADPADDLE4 = "P4",
+}
+
+function UI.KeyText(key)
+  local mods, base = "", key or ""
+  for _, mod in ipairs({ { "ALT-", "A-" }, { "CTRL-", "C-" }, { "SHIFT-", "S-" } }) do
+    if #base > #mod[1] and string.sub(base, 1, #mod[1]) == mod[1] then
+      mods, base = mods .. mod[2], string.sub(base, #mod[1] + 1)
+    end
+  end
+  return mods .. (PAD_NAMES[base] or base)
+end
+
 function UI.Button(parent, text, width, height, fill, color)
   local button = CreateFrame("Button", nil, parent)
   button:SetSize(width, height)

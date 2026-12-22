@@ -16,6 +16,7 @@ local NOTICE_SECONDS = 12
 local BUSY_TTL = 120
 local BUSY_WAIT_TTL = 300
 local PORTAL_TTL = 75
+local STILL_HERE = 6
 local TELL_GAP = 86400
 
 local invitedAt = {}
@@ -134,13 +135,13 @@ function Group:Thank(customer)
   local tip = not ns.TipsOnly() and customer.dest and not customer.tipThanked and Customers:Tip(customer) > 0
   if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then
     Customers:SetStatus(customer, "ported")
-    reply(customer, "thanksOpen", 60)
+    reply(customer, ns.Help.Others(customer) and "openTwo" or "thanksOpen", 60)
     if tip then self:ThankTip(customer) end
   elseif tip then
     customer.tipThanked = true
     reply(customer, "thanksTip", 60)
   else
-    reply(customer, "thanks", 60)
+    reply(customer, ns.Help.Others(customer) and "waitPortal" or "thanks", 60)
   end
   ns.Changed()
 end
@@ -324,7 +325,19 @@ function Group:PendingKicks()
   return #pendingKicks
 end
 
+-- Where a customer whose portal is open really is: "there" (arrived), "here"
+-- (never went) or nil (the game does not say).
+local function whereabouts(customer)
+  if not customer.unit then return nil end
+  local _, name = ns.CityOf(customer.unit)
+  local city = name and ns.CityKey(name)
+  if city and city == customer.dest then return "there" end
+  if ns.CanSee(customer.unit) or city and city == ns.Portals:Here() then return "here" end
+  return nil
+end
+
 local function complete(customer, kick)
+  if whereabouts(customer) == "there" then ns.Help.Settled(customer.key) else ns.Help.Owe(customer) end
   ns.Session:RecordSale(customer)
   if kick and customer.unit and ns.db.profile.autoKick then queueKick(customer) end
   Customers:Drop(customer, L["done"])
@@ -404,6 +417,7 @@ local function settle(customer, present)
   elseif status == "joined" or status == "paid" then
     local unpaid = customer.paid <= 0 and not ns.TipsOnly()
     Customers:SetStatus(customer, unpaid and "unpaid" or "left")
+    if not unpaid and Customers:HasPaid(customer) then ns.Help.Owe(customer) end
     if unpaid then ns.Regulars:Left(customer) end
   end
 end
@@ -435,9 +449,26 @@ local function age(customer, now)
   elseif ns.Flow.Expires(status) and since > ns.Flow.Expires(status) then
     Customers:Drop(customer, L["no answer, dropped"])
     return true
-  elseif status == "ported" and (since > PORTAL_TTL or (customer.unit and ns.IsGone(customer.unit))) then
-    complete(customer, true)
-    return true
+  elseif status == "ported" then
+    local place = whereabouts(customer)
+    if place ~= "here" then
+      customer.stillHere = nil
+      if place == "there" or since > PORTAL_TTL or customer.unit and ns.IsGone(customer.unit) then
+        complete(customer, true)
+        return true
+      end
+    elseif not ns.Portals:IsOpen(customer.dest) then
+      -- The portal is gone and they are not: theirs is still to come. A moment
+      -- first, because the game is slow to say that someone travelled.
+      customer.stillHere = customer.stillHere or now
+      if now - customer.stillHere >= STILL_HERE then
+        customer.stillHere = nil
+        Customers:SetStatus(customer, "paid")
+        reply(customer, "portalAgain", 30)
+        ns.Log.Add("group", customer.name, "", L["still here after the portal closed, gets a new one"])
+        return true
+      end
+    end
   elseif status == "joined" then
     if wrongCity(customer) then return true end
     if not customer.unit or not Customers:HasPaid(customer) then return false end
@@ -463,7 +494,7 @@ function Group:OnPortalOpened(_, key)
     local paid = customer.status == "paid" or (customer.status == "joined" and Customers:HasPaid(customer))
     if paid and customer.dest == key then
       Customers:SetStatus(customer, "ported")
-      reply(customer, "open", 60)
+      reply(customer, ns.Help.Others(customer) and "openTwo" or "open", 60)
     end
   end
 end

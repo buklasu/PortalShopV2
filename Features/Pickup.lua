@@ -294,7 +294,7 @@ function Pickup:UNIT_SPELLCAST_START(_, unit, cast, spell)
 end
 
 function Pickup:UNIT_SPELLCAST_SUCCEEDED(_, unit, cast, spell)
-  if not mine(unit) then return end
+  if not mine(unit) or ns.Tavern.Casting() then return end
   local follows = attempt ~= nil and attempt.cast ~= nil and ours(cast)
   if not scroll(spell) and not follows then return end
   local customer, way = follows and target() or nil, follows and attempt.way or nil

@@ -53,8 +53,13 @@ function Settings.SetPickupPrice(text)
   return true
 end
 
+-- What is printed on the gamepad, for typing the key by hand.
+local PAD_KEYS = { R1 = "PADRSHOULDER", L1 = "PADLSHOULDER", R2 = "PADRTRIGGER", L2 = "PADLTRIGGER",
+  R3 = "PADRSTICK", L3 = "PADLSTICK", L4 = "PADPADDLE1", R4 = "PADPADDLE2", L5 = "PADPADDLE3", R5 = "PADPADDLE4" }
+
 function Settings.SetKey(text)
   text = string.upper(string.gsub(text or "", "%s+", ""))
+  text = PAD_KEYS[text] or text
   profile().castKey = text == "NONE" and "" or text
   ns.CastButton:ApplyKey()
 end
@@ -243,10 +248,6 @@ Settings.RUNES = {
 }
 
 Settings.WINDOW = {
-  {
-    key = "steamDeck", text = L["Steam Deck Mode"],
-    hint = L["The OK window after a trade jumps under your cursor, and the gamepad A button clicks it. You still press every OK yourself."],
-  },
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
   {
@@ -261,6 +262,24 @@ Settings.WINDOW = {
     key = "minimapButton", text = L["Show the minimap button"],
     get = function() return not profile().minimap.hide end,
     set = function(on) profile().minimap.hide = not on end,
+  },
+}
+
+Settings.MANA = {
+  {
+    key = "manaWheel", text = L["Mana on the wheel"],
+    hint = L["Not enough for the next portal or stack: your key becomes Evocation, or a drink of your best water. Also makes the water you keep for yourself."],
+  },
+  {
+    key = "manaBar", text = L["Show my mana in the window"],
+    hint = L["Number and percent, with a line for a portal and one for a stack."],
+  },
+}
+
+Settings.DECK = {
+  {
+    key = "steamDeck", text = L["Steam Deck Mode"],
+    hint = L["A trade opens: the cursor goes to Trade. Press A twice and the pointer comes up for Accept, A once more and you are done. Your portal key casts, as always. Every press is yours."],
   },
 }
 
@@ -413,6 +432,23 @@ Settings.MESSAGES = {
       key = "busyAsk", text = L["In a group, one invite"],
       hint = L["Your invite failed because they are in a group, and Keep inviting is off."],
     },
+    { key = "whereSpot", text = L["Where are you"], hint = L["They ask where you stand. The place is set per city under Trades."] },
+    { key = "stillLooking", text = L["Left, still looking"], hint = L["They left without paying and still ask for a portal in chat. Once."] },
+    { key = "ownParty", text = L["They have their own group"], hint = L["For food and water: no group needed, they come to you."] },
+    { key = "ownPartyPortal", text = L["Own group, wants a portal"], hint = L["They have to leave their group first."] },
+    { key = "mapPin", text = L["Map pin"], hint = L["A link to your spot on the map, after where you stand. Once per person."] },
+    { key = "portalAgain", text = L["Portal closed too early"], hint = L["They paid, the portal closed and they are still here."] },
+    { key = "paidRight", text = L["They say they paid, and they did"], hint = L["They get the portal they paid for."] },
+    { key = "whereCity", text = L["Where are you, no place set"], hint = L["The same in a city you have written no place for."] },
+    { key = "noGems", text = L["Asks for mana gems"], hint = L["They cannot be traded. Not taken for water any more."] },
+    { key = "samePrice", text = L["Asks for a lower price"], hint = L["They haggle before paying. Said once a minute at most."] },
+    { key = "waitPortal", text = L["Paid, another portal is open"], hint = L["They paid while a portal to another city is open: wait for yours. Instead of Thanks."] },
+    { key = "dealNo", text = L["You cancelled on less"], hint = L["They put in too little and you pressed Cancel."] },
+    { key = "noGoldYet", text = L["No gold in the trade"], hint = L["The trade is open for a few seconds and they put nothing in."] },
+    { key = "openTwo", text = L["Portal open, another one too"], hint = L["Theirs is open and so is one to another city. Instead of Portal open and Thanks, portal open."] },
+    { key = "twoPortals", text = L["Two portals, group chat"], hint = L["Said once in party or raid chat when the second portal opens. The switch is under Trades."] },
+    { key = "wrongPortal", text = L["Clicked the wrong portal"], hint = L["They write after ending up in another city than they paid for. Said once."] },
+    { key = "wrongPortalMaybe", text = L["Says it was the wrong portal"], hint = L["The same when it could not be seen where they went."] },
     { key = "noRunes", text = L["Out of runes"], hint = L["You have no Rune of Portals left."] },
     { key = "wrongCity", text = L["Wrong city"], hint = L["They joined from another zone and are removed."] },
     {
