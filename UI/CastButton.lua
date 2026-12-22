@@ -379,6 +379,9 @@ end
 
 function CastButton:Build(parent, width, height)
   owner = parent
+  if ns.small then
+    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 78, 100, 46, 8, 44
+  end
   button = CreateFrame("Button", CAST_NAME, parent, "SecureActionButtonTemplate")
   button:SetSize(width, height)
   button:RegisterForClicks("AnyUp", "AnyDown")
@@ -390,10 +393,10 @@ function CastButton:Build(parent, width, height)
   button.icon = UI.CircleIcon(button, ICON_SIZE)
   button.icon:SetPoint("CENTER", ring, "CENTER", 0, 0)
   button.kind = UI.Title(button, 11, C.dim)
-  button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, -16)
-  button.title = UI.Title(button, 24, C.text)
+  button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.small and -8 or -16)
+  button.title = UI.Title(button, ns.small and 19 or 24, C.text)
   button.title:SetPoint("TOPLEFT", button.kind, "BOTTOMLEFT", 0, -3)
-  button.sub = UI.Label(button, 13, C.soft)
+  button.sub = UI.Label(button, ns.small and 14 or 13, C.soft)
   button.sub:SetPoint("TOPLEFT", button.title, "BOTTOMLEFT", 0, -4)
   local key = CreateFrame("Frame", nil, button)
   key:SetSize(30, 26)

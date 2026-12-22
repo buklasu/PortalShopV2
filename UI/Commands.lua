@@ -98,6 +98,10 @@ end
 
 local COMMANDS = {
   [""] = function() ns.MainWindow:Toggle() end,
+  small = function()
+    ns.db.profile.deckView = not ns.db.profile.deckView
+    ReloadUI()
+  end,
   open = function() ns.Session:SetOpen(true) end,
   close = function() ns.Session:SetOpen(false) end,
   price = setPrice,

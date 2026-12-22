@@ -21,6 +21,7 @@ local DEFAULTS = {
     inviteSupply = true,
     walkUp = true,
     steamDeck = false,
+    deckView = false,
     tradeGuide = true,
     tradeSpot = false,
     friendSupply = false,

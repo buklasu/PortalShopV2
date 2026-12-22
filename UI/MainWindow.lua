@@ -60,6 +60,17 @@ local TICK = 0.5
 local MINUTE, HOUR = 60, 3600
 local DEFAULT_POINT = { "CENTER", UIParent, "CENTER", 320, 60 }
 
+-- The small window (Steam Deck): narrow, big letters, only what you need while
+-- playing. Chosen when the interface loads.
+local function shrink()
+  WIDTH, PAD, INNER = 300, 10, 280
+  HERO_TOP, HERO_HEIGHT = 40, 80
+  STRIP_BASE = HERO_TOP + HERO_HEIGHT + 6
+  CARD_GAP, ROWS, MIN_ROWS = 6, 5, 3
+  ROW_HEIGHT, ROW_TILE, NAME_WIDTH = 38, 35, 136
+  FOOTER_HEIGHT, FOOTER_GAP, CREDIT_ROW = 50, 6, 10
+end
+
 local frame, strip, list, notice, emptyText, footer, header, tradeBox
 local rows, cells, conjureCells, ghosts = {}, {}, {}, {}
 local needs, needsKey = {}, ""
@@ -144,6 +155,11 @@ local function conjureCellsFor(shown)
 end
 
 local function rebuildCells()
+  if ns.small then
+    needsKey, stripHeight = ns.Conjure.Key(needs), 1
+    strip:SetHeight(stripHeight)
+    return
+  end
   local offered = ns.Portals:Offered()
   local shown = {}
   for i, portal in ipairs(offered) do
@@ -320,6 +336,11 @@ local function removeClicked(row)
 end
 
 local function rowClicked(row)
+  if ns.small then
+    local who = row.customer or row.order
+    if who then ns.TalkPanel:Open(who.key, who.name) end
+    return
+  end
   if row.customer then
     ns.Group:Engage(row.customer)
   elseif row.order then
@@ -421,6 +442,7 @@ local function buildRow(index)
   local tile = row:CreateTexture(nil, "BACKGROUND")
   tile:SetAllPoints()
   UI.Paint(tile, C.white, TILE_ALPHA)
+  row.tile = tile
   local over = row:CreateTexture(nil, "HIGHLIGHT")
   over:SetAllPoints()
   UI.Paint(over, C.white, TILE_HOVER_ALPHA - TILE_ALPHA)
@@ -447,6 +469,19 @@ local function buildRow(index)
   row.remove = UI.Close(row, function() removeClicked(row) end, 22, 16)
   row.remove:SetPoint("RIGHT", -5, 0)
   UI.Tooltip(row.remove, L["Remove"], L["Click removes this customer from the list. Shift-click blocks them for good."])
+  row.unread = UI.Dot(row, 8, "OVERLAY", C.accent)
+  row.unread:Hide()
+  if ns.small then
+    row.name:SetFont(UI.TITLE_FONT, 16, "")
+    row.status:SetFont(UI.TITLE_FONT, 15, "")
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT", row.dest, "RIGHT", 5, 0)
+    row.status:SetPoint("RIGHT", -24, 0)
+    row.status:SetWidth(100)
+    row.remove:SetPoint("RIGHT", -1, 0)
+    row.unread:SetPoint("TOPLEFT", STATUS_BAR + 1, -2)
+    row.sub:Hide()
+  end
   row.pay = row:CreateTexture(nil, "ARTWORK")
   row.pay:SetPoint("BOTTOMLEFT", STATUS_BAR, 0)
   row.pay:SetHeight(2)
@@ -471,6 +506,18 @@ local function showSub(row, text, color)
   UI.Color(row.sub, color or C.faint)
 end
 
+-- Small window: first name and city, a dot for something unread, and who is
+-- trading with you now stands out.
+local function showSmall(row, who, city)
+  if not ns.small then return end
+  row.name:SetText(ns.Templates.FirstName(who.name) .. (city and " " .. UI.Colored(city, C.dim) or ""))
+  local talk = ns.Talk.Get(who.key)
+  row.unread:SetShown(talk ~= nil and (talk.unread or 0) > 0)
+  local trade = ns.Trade:Current()
+  local now = trade and trade.name and ns.Key(trade.name) == who.key
+  UI.Paint(row.tile, now and C.accent or C.white, now and 0.28 or TILE_ALPHA)
+end
+
 local function showRow(row, customer, y)
   local portal = ns.Portals:Get(customer.dest)
   local text, color = statusOf(customer)
@@ -493,8 +540,9 @@ local function showRow(row, customer, y)
     row.regular:SetPoint("LEFT", row.name, "LEFT", nameEnd + 6, 0)
     nameEnd = nameEnd + REGULAR_DOT + 6
   end
+  showSmall(row, customer, customer.dest and (UI.SHORT[customer.dest] or portal and portal.name))
   local order = ns.Supplies:Find(customer.key)
-  row.badge:SetShown(order ~= nil)
+  row.badge:SetShown(order ~= nil and not ns.small)
   if order then
     row.badge:SetTexture(orderIcon(order) or UI.UNKNOWN_ICON)
     row.badge:ClearAllPoints()
@@ -507,6 +555,7 @@ end
 local function showOrder(row, order, y)
   row.dest.icon:SetTexture(orderIcon(order) or UI.UNKNOWN_ICON)
   row.name:SetText(order.name)
+  showSmall(row, order)
   UI.Color(row.name, classColor(order) or C.text)
   row:SetAlpha(order.source == "channel" and not order.offered and 0.75 or 1)
   row.status:SetText(orderText(order))
@@ -594,7 +643,7 @@ end
 -- the rest is counted under the list.
 local function rowsThatFit(above)
   local room
-  if ns.db.profile.position then
+  if ns.small or ns.db.profile.position then
     room = frame:GetTop()
   else
     room = UIParent:GetHeight() / frame:GetScale() - 2 * DEFAULT_POINT[5]
@@ -681,7 +730,27 @@ local function adState()
   return L["Ready to post"], L["Ready to advertise"], C.soft
 end
 
+-- The last thing a customer wrote, in big letters at the bottom.
+local function refreshLast()
+  local newest
+  for i, talk in ipairs(ns.Talk.All()) do
+    if i > 12 then break end
+    if not newest or (talk.last or 0) > (newest.last or 0) then
+      for at = #talk.lines, 1, -1 do
+        if talk.lines[at].who == "them" then
+          newest = { key = talk.key, name = talk.name, last = talk.last, text = talk.lines[at].text }
+          break
+        end
+      end
+    end
+  end
+  footer.key, footer.name = newest and newest.key, newest and newest.name
+  footer.text:SetText(newest and UI.Colored(ns.Templates.FirstName(newest.name) .. ": ", C.accent) .. newest.text
+    or UI.Colored(L["No messages yet."], C.dim))
+end
+
 local function refreshFooter()
+  if ns.small then return refreshLast() end
   local demo = ns.Demo:Figures()
   local day = demo or ns.Database.Today()
   footer.today.value:SetText(UI.Coins(ns.Money.FloorSilver(day.gold), STAT_COIN))
@@ -723,7 +792,7 @@ function MainWindow:Refresh()
   refreshStrip()
   placeMana()
   local top = stripTop() + stripHeight + CARD_GAP
-  local trading = ns.TradeBox.Refresh()
+  local trading = not ns.small and ns.TradeBox.Refresh()
   list:ClearAllPoints()
   if trading then
     list:SetPoint("TOPLEFT", tradeBox, "BOTTOMLEFT", 0, -CARD_GAP)
@@ -786,7 +855,35 @@ local function buildChip()
   return chip
 end
 
+local function buildSmallHeader()
+  header = {}
+  header.toggle = buildChip()
+  header.toggle:SetPoint("TOPLEFT", PAD, -9)
+  header.state = UI.Title(frame, 12, C.dim)
+  header.state:SetPoint("LEFT", header.toggle, "RIGHT", 6, 0)
+  header.state:Hide()
+  local close = UI.Close(frame, function() MainWindow:Toggle() end)
+  close:SetPoint("TOPRIGHT", -5, -8)
+  local options = UI.IconButton(frame, HEAD_BUTTON, "options", HEAD_ICON)
+  options:SetPoint("RIGHT", close, "LEFT", -2, 0)
+  options:SetScript("OnClick", function() ns.Options:Toggle() end)
+  local tavern = UI.IconButton(frame, HEAD_BUTTON, "tavern", HEAD_ICON)
+  tavern:SetPoint("RIGHT", options, "LEFT", -2, 0)
+  tavern:SetScript("OnClick", function() ns.TavernPanel:Toggle() end)
+  tavern.unread = UI.Dot(tavern, 6, "OVERLAY", C.accent)
+  tavern.unread:SetPoint("TOPRIGHT", -2, -2)
+  header.tavern = tavern
+  local big = UI.Button(frame, UI.Upper(L["Big"]), 40, CHIP_HEIGHT, C.surface, C.soft)
+  big.label:SetFont(UI.TITLE_FONT, 12, "")
+  big:SetPoint("RIGHT", tavern, "LEFT", -6, 0)
+  big:SetScript("OnClick", function()
+    ns.db.profile.deckView = false
+    ReloadUI()
+  end)
+end
+
 local function buildHeader()
+  if ns.small then return buildSmallHeader() end
   header = {}
   local title = UI.Title(frame, 19, C.text)
   title:SetPoint("TOPLEFT", PAD + 8, -15)
@@ -855,6 +952,7 @@ local function buildList()
   list:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
   tradeBox = ns.TradeBox.Build(frame, INNER)
   tradeBox:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -CARD_GAP)
+  if ns.small then tradeBox:Hide() end
   local title = UI.Title(list, 11, C.accent)
   title:SetPoint("TOPLEFT", 2, -4)
   title:SetText(UI.Upper(L["Customers"]))
@@ -868,7 +966,7 @@ local function buildList()
   notice.bar:SetPoint("TOPLEFT")
   notice.bar:SetPoint("BOTTOMLEFT")
   notice.bar:SetWidth(STATUS_BAR)
-  notice.text = UI.Wrapped(UI.Title(notice, 13, C.soft), INNER - 28)
+  notice.text = UI.Wrapped(UI.Title(notice, ns.small and 15 or 13, C.soft), INNER - 28)
   notice.text:SetPoint("TOPLEFT", 14, -7)
   notice:SetScript("OnMouseUp", function()
     local action = notice.action
@@ -902,7 +1000,22 @@ local function buildStat(parent, index, text)
   return stat
 end
 
+local function buildSmallFooter()
+  footer = CreateFrame("Button", nil, frame)
+  footer:SetSize(INNER, FOOTER_HEIGHT)
+  footer:SetPoint("BOTTOMLEFT", PAD, CREDIT_ROW)
+  local bg = footer:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  UI.Paint(bg, { 0.07, 0.15, 0.25 }, 0.9)
+  footer.text = UI.Wrapped(UI.Label(footer, 16, C.text), INNER - 16)
+  footer.text:SetPoint("TOPLEFT", 8, -6)
+  footer.text:SetPoint("BOTTOMRIGHT", -8, 5)
+  footer.text:SetJustifyV("TOP")
+  footer:SetScript("OnClick", function() if footer.key then ns.TalkPanel:Open(footer.key, footer.name) end end)
+end
+
 local function buildFooter()
+  if ns.small then return buildSmallFooter() end
   footer = CreateFrame("Frame", nil, frame)
   footer:SetSize(INNER, FOOTER_HEIGHT)
   footer:SetPoint("BOTTOMLEFT", PAD, CREDIT_ROW)
@@ -948,11 +1061,11 @@ end
 
 local function savePosition(self)
   local left, top = self:GetLeft(), self:GetTop()
-  if left and top then ns.db.profile.position = { left, top } end
+  if left and top then ns.db.profile[ns.small and "deckPosition" or "position"] = { left, top } end
 end
 
 local function saveSize(self)
-  ns.db.profile.scale = self:GetScale()
+  ns.db.profile[ns.small and "deckScale" or "scale"] = self:GetScale()
   savePosition(self)
 end
 
@@ -961,12 +1074,17 @@ local function outOfCombat()
 end
 
 local function build()
+  ns.small = ns.db.profile.deckView == true
+  if ns.small then shrink() end
   frame = CreateFrame("Frame", "PortalShopV2Frame", UIParent)
   frame:SetSize(WIDTH, 300)
   frame:SetFrameStrata("MEDIUM")
-  frame:SetScale(ns.db.profile.scale)
+  -- Small: a third of the screen, whatever its size.
+  frame:SetScale(ns.small and (ns.db.profile.deckScale or math.max(0.8, math.min(2, UIParent:GetWidth() * 0.32 / WIDTH)))
+    or ns.db.profile.scale)
   UI.Movable(frame, savePosition, outOfCombat)
   local position = ns.db.profile.position
+  if ns.small then position = ns.db.profile.deckPosition or { 4, UIParent:GetHeight() / frame:GetScale() - 40 } end
   if position then
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", position[1], position[2])
   else
@@ -992,8 +1110,27 @@ local function build()
   frame:SetScript("OnShow", ns.Changed)
 end
 
+-- The game opens trades on the left, right on top of the small window: then the
+-- trade goes to the other side of your character. Anywhere else it stays.
+local function tradeAside()
+  local trade = TradeFrame
+  if not trade or not trade:IsShown() or not frame:IsShown() or InCombatLockdown() then return end
+  local left, scale = trade:GetLeft(), trade:GetEffectiveScale()
+  local right = frame:GetRight()
+  if not left or not right or left * scale >= right * frame:GetEffectiveScale() then return end
+  local ratio = UIParent:GetEffectiveScale() / scale
+  trade:ClearAllPoints()
+  trade:SetPoint("TOPLEFT", UIParent, "TOPLEFT", UIParent:GetWidth() * 0.6 * ratio, -UIParent:GetHeight() * 0.1 * ratio)
+end
+
+function MainWindow:TradeAside()
+  tradeAside()
+  C_Timer.After(0.05, tradeAside)
+end
+
 function MainWindow:OnEnable()
   build()
+  if ns.small then self:RegisterEvent("TRADE_SHOW", "TradeAside") end
   rebuildCells()
   frame:SetShown(ns.db.profile.shown)
   ns.CastButton:ApplyKey()

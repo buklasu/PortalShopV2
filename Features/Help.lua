@@ -239,9 +239,9 @@ local function pinLink()
 end
 
 -- Your spot on their map, one click. After the words, so they know it anyway.
-function Help.Pin(name)
+function Help.Pin(name, again)
   local key = ns.Key(name)
-  if pinned[key] and GetTime() - pinned[key] < PIN_AGAIN then return end
+  if not again and pinned[key] and GetTime() - pinned[key] < PIN_AGAIN then return end
   local ok, link = pcall(pinLink)
   local text = ok and link and ns.Messages:Line("mapPin", { pin = "@PIN@" }, key)
   if not text then return end

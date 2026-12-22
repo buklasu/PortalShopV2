@@ -46,6 +46,17 @@ local WHO = {
 }
 local VIA = { party = L["party"], say = L["say"], chat = L["chat"] }
 
+local QUICK_LINES = 1
+
+-- Small window: no list of its own, the customers are the list.
+local function shrink()
+  PAD, GAP, TOP, LIST_WIDTH, WIDTH = 10, 6, 24, 0, 300
+  CHAT_X, CHAT_WIDTH = PAD, WIDTH - PAD * 2
+  BUBBLE_MAX = CHAT_WIDTH - 24
+  QUICK_HEIGHT, QUICK_LINES, INPUT_HEIGHT = 52, 2, 28
+  BOTTOM = PAD + QUICK_HEIGHT + 6 + INPUT_HEIGHT + 8
+end
+
 local panel, tab, list, history, field
 local rows, bubbles
 local filter, selected = "all", nil
@@ -281,7 +292,7 @@ local function newBubble()
   bubble.bg = UI.Box(bubble)
   bubble.edge = bubble:CreateTexture(nil, "ARTWORK")
   bubble.edge:SetWidth(2)
-  bubble.text = UI.Label(bubble, 12, C.text)
+  bubble.text = UI.Label(bubble, ns.small and 15 or 12, C.text)
   bubble.text:SetWordWrap(true)
   bubble.text:SetNonSpaceWrap(true)
   bubble.meta = UI.Label(bubble, 10, C.faint)
@@ -425,7 +436,7 @@ function TalkPanel:Refresh()
     chip.bg:SetColor(on and C.accent or C.surface)
     UI.Color(chip.label, on and C.ground or C.soft)
   end
-  showList(talks)
+  if not ns.small then showList(talks) end
   showTalk(ns.Talk.Get(selected))
 end
 
@@ -465,6 +476,10 @@ local function quickAction(action)
   elseif action == "where" then
     local text = ns.Messages:Line("quickWhere", { cities = ns.Portals:Cities() }, talk.key)
     if text then ns.Talk.Send(talk.name, text) end
+  elseif action == "spot" then
+    local to = customer or { key = talk.key, name = talk.name, paid = 0 }
+    ns.Messages:Reply(to, ns.Help.Spot() ~= "" and "whereSpot" or "whereCity", 1)
+    ns.Help.Pin(talk.name, true)
   elseif action == "invite" then
     if customer then ns.Group:Invite(customer, true) else ns.Invite(talk.name) end
   elseif action == "kick" then
@@ -602,6 +617,18 @@ local function buildQuick()
     { "kick", L["Kick"], L["Removes them from your group."] },
     { "forget", L["Clear"], L["Removes this conversation from the list."] },
   }
+  if ns.small then
+    table.insert(actions, 4, { "spot", L["Where I am"], L["Tells them where you stand, with a pin for their map."] })
+    local width, height = math.floor((CHAT_WIDTH - 8) / 3), (QUICK_HEIGHT - 4) / QUICK_LINES
+    for i, action in ipairs(actions) do
+      local button = UI.Button(quick, action[2], width, height, C.surface, C.soft)
+      button.label:SetFont(UI.TITLE_FONT, 13, "")
+      button:SetPoint("TOPLEFT", (i - 1) % 3 * (width + 4), -math.floor((i - 1) / 3) * (height + 4))
+      button:SetScript("OnClick", function() quickAction(action[1]) end)
+    end
+    panel.quick = quick
+    return
+  end
   local x = 0
   for _, action in ipairs(actions) do
     local button = UI.Button(quick, UI.Upper(action[2]), 10, QUICK_HEIGHT, C.surface, C.soft)
@@ -642,9 +669,18 @@ function TalkPanel:Toggle(show)
   if not panel then return end
   if show == nil then show = not panel:IsShown() end
   panel:SetShown(show)
-  profile().talkOpen = show
+  if not ns.small then profile().talkOpen = show end
   paintTab()
   if show then self:Refresh() end
+end
+
+-- Small window: a customer was clicked. The same one again closes it.
+function TalkPanel:Open(key, name)
+  if not panel then return end
+  if panel:IsShown() and selected == key then return self:Toggle(false) end
+  if not ns.Talk.Get(key) then ns.Talk.Add(name, "event", L["no messages yet"]) end
+  selected = key
+  self:Toggle(true)
 end
 
 local function buildTab(main)
@@ -668,6 +704,7 @@ end
 local function build()
   local main = ns.MainWindow:Frame()
   if not main or panel then return end
+  if ns.small then shrink() end
   panel = CreateFrame("Frame", "PortalShopV2Talk", main)
   panel:SetWidth(WIDTH)
   panel:SetPoint("TOPLEFT", main, "TOPRIGHT", GAP, 0)
@@ -746,14 +783,25 @@ local function build()
   buildInput()
   buildQuick()
   buildTab(main)
+  if ns.small then
+    for _, part in ipairs({ title, wipe, rule, list, list.empty, divider, tab }) do part:Hide() end
+    for _, chip in ipairs(panel.chips) do chip:Hide() end
+    panel.who:SetFont(UI.TITLE_FONT, 18, "")
+    panel.who:SetWidth(CHAT_WIDTH - 30)
+    if UISpecialFrames then table.insert(UISpecialFrames, "PortalShopV2Talk") end
+    -- The pad's cursor works in it while it is open; B closes it.
+    if type(ConsolePort) == "table" and ConsolePort.AddInterfaceCursorFrame then
+      pcall(ConsolePort.AddInterfaceCursorFrame, ConsolePort, "PortalShopV2Talk")
+    end
+  end
   panel:Hide()
   ns.Talk.onChange = function()
     paintTab()
-    if profile().talkAutoOpen and not panel:IsShown() and ns.Talk.Unread() > 0 then TalkPanel:Toggle(true) end
+    if not ns.small and profile().talkAutoOpen and not panel:IsShown() and ns.Talk.Unread() > 0 then TalkPanel:Toggle(true) end
     later()
   end
   panel:SetScript("OnShow", later)
-  if profile().talkOpen then TalkPanel:Toggle(true) end
+  if profile().talkOpen and not ns.small then TalkPanel:Toggle(true) end
   paintTab()
 end
 
