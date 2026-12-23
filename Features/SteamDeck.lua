@@ -149,8 +149,18 @@ end
 local quiet = CreateFrame("Button", "PortalShopV2SteamDeckQuiet", UIParent)
 local QUIET_AFTER = 0.6
 
+local JUMP_KEY = "PADDRIGHT"
+
 local function holdJump()
   if not InCombatLockdown() then SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton") end
+end
+
+-- With the Accept window up, Steam moves the pointer from the centre onto Accept
+-- with the right of the D-pad (Steam's own binding, no addon can). The spell on
+-- it stays quiet until the trade is over.
+local function holdPad()
+  holdJump()
+  if not InCombatLockdown() then SetOverrideBindingClick(quiet, true, JUMP_KEY, quiet:GetName(), "LeftButton") end
 end
 
 local function freeJump()
@@ -247,8 +257,11 @@ local function pointerOn()
   takeCVars()
   local mine = round
   local function still() return pointing and mine == round end
+  holdPad()
   C_Timer.After(HELD, function()
     if not still() then return end
+    -- Again: ConsolePort puts its own back once its cursor is gone.
+    holdPad()
     letGo()
     local ok, control = pcall(function() return IsGamePadCursorControlEnabled() end)
     local read, key = pcall(GetCVar, "GamePadCursorLeftClick")
@@ -385,8 +398,14 @@ end
 
 -- For a screenshot from the Deck: what the last trade did, in chat.
 function SteamDeck.Report()
-  ns.Print("Steam Deck Mode " .. (on() and "on" or "OFF") .. ", ConsolePort " .. (port() and "found" or "not found")
+  ns.Print("Steam Deck Mode " .. (ns.db.profile.steamDeck and "on" or "OFF") .. ", ConsolePort " .. (port() and "found" or "not found")
     .. ", key " .. tostring(ns.db.profile.castKey))
+  local ok, x = pcall(ns.TradeGuide.Spot)
+  local _, tall = GetPhysicalScreenSize()
+  if ok and x and tall then
+    local pixels = (x - UIParent:GetWidth() / 2) * tall / UIParent:GetHeight()
+    ns.Print("Steam, D-pad right: move the mouse by X " .. math.floor(pixels + 0.5) .. ", Y 0")
+  end
   local lines, shown = ns.db.global.deckLog or {}, {}
   for i = #lines, 1, -1 do
     table.insert(shown, 1, lines[i])
