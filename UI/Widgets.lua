@@ -406,7 +406,21 @@ local function strip(parent, layer, sublevel, color, alpha)
   return texture
 end
 
+-- On the Steam Deck the windows can sit above everything, and then nothing
+-- shines through them.
+function UI.OnTop()
+  local profile = ns.db and ns.db.profile
+  return profile and profile.onTop and (profile.steamDeck or profile.deckView) and true or false
+end
+
+function UI.Lift(frame, level)
+  if not UI.OnTop() then return end
+  frame:SetFrameStrata("HIGH")
+  frame:SetFrameLevel(level)
+end
+
 local function cutFill(frame)
+  local PANEL_ALPHA = UI.OnTop() and 1 or PANEL_ALPHA
   local top = strip(frame, "BACKGROUND", -8, C.panel, PANEL_ALPHA)
   top:SetPoint("TOPLEFT", CUT, 0)
   top:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -CUT)

@@ -1079,6 +1079,7 @@ local function build()
   frame = CreateFrame("Frame", "PortalShopV2Frame", UIParent)
   frame:SetSize(WIDTH, 300)
   frame:SetFrameStrata("MEDIUM")
+  UI.Lift(frame, 100)
   -- Small: a third of the screen, whatever its size.
   frame:SetScale(ns.small and (ns.db.profile.deckScale or math.max(0.8, math.min(2, UIParent:GetWidth() * 0.32 / WIDTH)))
     or ns.db.profile.scale)
@@ -1112,6 +1113,8 @@ end
 
 -- The game opens trades on the left, right on top of the small window: then the
 -- trade goes to the other side of your character. Anywhere else it stays.
+local tradeStrata
+
 local function tradeAside()
   local trade = TradeFrame
   if not trade or not trade:IsShown() or not frame:IsShown() or InCombatLockdown() then return end
@@ -1124,16 +1127,79 @@ local function tradeAside()
 end
 
 function MainWindow:TradeAside()
-  tradeAside()
-  C_Timer.After(0.05, tradeAside)
+  if ns.small then
+    tradeAside()
+    C_Timer.After(0.05, tradeAside)
+  end
+  local trade = TradeFrame
+  if trade and UI.OnTop() and not InCombatLockdown() then
+    tradeStrata = tradeStrata or trade:GetFrameStrata()
+    trade:SetFrameStrata("HIGH")
+    trade:SetFrameLevel(500)
+  end
+end
+
+function MainWindow:TradeBack()
+  if not tradeStrata or InCombatLockdown() then return end
+  TradeFrame:SetFrameStrata(tradeStrata)
+  tradeStrata = nil
+end
+
+-- R2 hides the whole window for a look at the game and brings it back. Only
+-- while the shop is open and out of a fight; the rest of the time it is yours.
+local PEEK_KEY = "PADRTRIGGER"
+local peek
+local peeking = false
+
+local function canPeek()
+  local profile = ns.db.profile
+  return profile.peekKey and (profile.steamDeck or profile.deckView) and ns.Session:IsOpen()
+end
+
+local function showAgain()
+  peeking = false
+  if frame:IsShown() or not ns.db.profile.shown then return end
+  frame:Show()
+  ns.CastButton:ApplyKey()
+  MainWindow:Refresh()
+end
+
+function MainWindow:ApplyPeek()
+  if not frame then return end
+  if not peek then
+    peek = CreateFrame("Button", "PortalShopV2PeekButton", UIParent)
+    peek:RegisterForClicks("AnyDown")
+    peek:SetScript("OnClick", function()
+      if InCombatLockdown() then return end
+      peeking = frame:IsShown()
+      frame:SetShown(not peeking)
+      ns.CastButton:ApplyKey()
+      MainWindow:Refresh()
+    end)
+  end
+  ns.Secure.Run("peek", function()
+    ClearOverrideBindings(peek)
+    if canPeek() then
+      SetOverrideBindingClick(peek, true, PEEK_KEY, "PortalShopV2PeekButton", "LeftButton")
+    elseif peeking then
+      showAgain()
+    end
+  end)
 end
 
 function MainWindow:OnEnable()
   build()
-  if ns.small then self:RegisterEvent("TRADE_SHOW", "TradeAside") end
+  if ns.small or UI.OnTop() then
+    self:RegisterEvent("TRADE_SHOW", "TradeAside")
+    self:RegisterEvent("TRADE_CLOSED", "TradeBack")
+  end
+  self:RegisterMessage(ns.OPEN_CHANGED, "ApplyPeek")
+  self:RegisterEvent("PLAYER_REGEN_ENABLED", "ApplyPeek")
+  self:RegisterEvent("PLAYER_REGEN_DISABLED", function() if peek then ClearOverrideBindings(peek) end end)
   rebuildCells()
   frame:SetShown(ns.db.profile.shown)
   ns.CastButton:ApplyKey()
+  self:ApplyPeek()
   self:Refresh()
   self:RegisterMessage(ns.CHANGED, "Refresh")
   self:RegisterMessage(ns.PORTALS_CHANGED, "RebuildPortals")

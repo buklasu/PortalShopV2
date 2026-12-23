@@ -41,6 +41,7 @@ end
 for f = 1, 12 do PLAIN_KEYS[#PLAIN_KEYS + 1] = "F" .. f end
 
 local owner, button, markButton, ring
+local keyOurs
 local ringTint, castSpell, casting
 local restKind
 local appliedCast, armedMark, castMarks, castPickup
@@ -268,14 +269,18 @@ end
 
 -- The key is the shop's only while the shop is open. Closed, it is your own
 -- again: whatever you have on it in the game (in a fight: once it is over).
+-- A gamepad button is shared: with the wheel dark it does what you have on it.
 local function keyIsOurs()
-  return ns.Session:IsOpen() or ns.Demo:Active()
+  if not (ns.Session:IsOpen() or ns.Demo:Active()) then return false end
+  return ringTint ~= nil or not string.find(ns.db.profile.castKey, "PAD", 1, true)
+    or string.find(ns.db.profile.castKey, "NUMPAD", 1, true) ~= nil
 end
 
 function CastButton:ApplyKey()
   if not owner then return end
   ns.Secure.Run("castKey", function()
     ClearOverrideBindings(owner)
+    keyOurs = keyIsOurs()
     local key = ns.db.profile.castKey
     if key ~= "" and owner:IsShown() and keyIsOurs() then
       SetOverrideBindingClick(owner, true, key, CAST_NAME, "LeftButton")
@@ -580,7 +585,7 @@ end
 function CastButton:Refresh()
   if not button then return end
   local key = ns.db.profile.castKey
-  button.keyFrame:SetShown(key ~= "" and keyIsOurs())
+  button.keyFrame:SetShown(key ~= "" and (ns.Session:IsOpen() or ns.Demo:Active()))
   button.keyText:SetText(UI.KeyText(key))
   button.keyFrame:SetWidth(math.max(30, math.ceil(button.keyText:GetStringWidth() or 0) + 12))
   local room = button.textRoom - (key ~= "" and KEY_ROOM - 30 + button.keyFrame:GetWidth() or NO_KEY_ROOM)
@@ -612,6 +617,7 @@ function CastButton:Refresh()
     showIdle()
   end
   applyCast()
+  if keyOurs ~= keyIsOurs() then self:ApplyKey() end
 end
 
 function CastButton:Ring()
@@ -620,17 +626,10 @@ function CastButton:Ring()
 end
 
 function CastButton:OnEnable()
-  local ours
   self:RegisterMessage(ns.CHANGED, function()
     applyMarkKeys()
     -- Demo has no message of its own.
-    if owner and ours ~= keyIsOurs() then
-      ours = keyIsOurs()
-      self:ApplyKey()
-    end
+    if owner and keyOurs ~= keyIsOurs() then self:ApplyKey() end
   end)
-  self:RegisterMessage(ns.OPEN_CHANGED, function()
-    ours = keyIsOurs()
-    self:ApplyKey()
-  end)
+  self:RegisterMessage(ns.OPEN_CHANGED, function() self:ApplyKey() end)
 end

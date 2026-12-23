@@ -241,6 +241,7 @@ local function build()
   frame:SetSize(WIDTH, HEIGHT)
   frame:SetFrameStrata("MEDIUM")
   frame:SetToplevel(true)
+  UI.Lift(frame, 300)
   UI.Movable(frame, savePosition)
   local position = ns.db.profile.hubPosition
   if position then

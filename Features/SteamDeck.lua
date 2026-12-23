@@ -219,6 +219,14 @@ local function pointerOff()
   if addon and addon.SetCursorObstructor then pcall(addon.SetCursorObstructor, addon, blocker, false) end
 end
 
+-- The player menu the trade was asked from stays open, keeps A for itself and
+-- holds ConsolePort's cursor. Closed, both are free for the trade.
+local function closeMenu()
+  local menu, secure = ConsolePortUnitMenu, ConsolePortUnit
+  if not (menu and menu.IsShown and menu:IsShown()) or InCombatLockdown() then return end
+  if secure and secure.SetUnit then log("menu-closed", (pcall(secure.SetUnit, secure))) end
+end
+
 function SteamDeck:TradeShow()
   tradeAt = GetTime()
   round, presses, accepted = round + 1, 0, false
@@ -228,6 +236,7 @@ function SteamDeck:TradeShow()
   local width, height = UIParent:GetSize()
   log("trade-show", date("%H:%M:%S"), math.floor(width or 0) .. "x" .. math.floor(height or 0),
     port() and "ConsolePort" or "no ConsolePort")
+  closeMenu()
   -- Twice: the cursor's own first pick comes a moment after the window. Food and
   -- water go in first, or the presses would not count.
   local tries = 0

@@ -289,6 +289,22 @@ Settings.DECK = {
       ReloadUI()
     end,
   },
+  {
+    key = "onTop", text = L["Always on top"],
+    hint = L["With Steam Deck Mode or the small window: PortalShop is above your action bars, chat and other addons, with a solid background. The trade and Accept windows stay above it. Turning it on or off reloads the game's interface."],
+    set = function(on)
+      profile().onTop = on
+      ReloadUI()
+    end,
+  },
+  {
+    key = "peekKey", text = L["R2 hides the window"],
+    hint = L["While the shop is open: R2 hides the window, R2 again brings it back. The shop keeps working. In a fight and with the shop closed R2 is your own button."],
+    set = function(on)
+      profile().peekKey = on
+      ns.MainWindow:ApplyPeek()
+    end,
+  },
 }
 
 Settings.NETWORK = {
