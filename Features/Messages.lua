@@ -159,6 +159,7 @@ local WHISPERS = {
   noGoldYet = { L["It's {missing}. Please put the gold in the trade."] },
   openTwo = { L["Thanks! {city} is open. Check the name first: {there} is open too!"] },
   twoPortals = { L["2 portals open: {cities}. Check the name before you click! I can't bring you back."] },
+  addonSorry = { L["lol sorry bro, making my own addon and its still buggy. my bad"], L["haha sorry man, im working on my own addon and its still a bit dumb.. my bad"] },
   noGems = { L["Sorry, mana gems can't be traded. I have water, food and portals."] },
   samePrice = { L["Sorry, that's how it works here. Portal is {price}, a stack is {supplyPrice}, separately. If it's too much, try another mage."] },
   quickWhere = { L["Where to? {cities}"] },
@@ -227,7 +228,7 @@ local NEW_SPARE = {
   "helloWater", "helloFood", "helloBoth", "askMoreAny", "askMore", "askKindTotal", "askWhat", "askSplit", "askBoth",
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
-  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems",
+  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
 for key, lines in pairs(ns.Polish.WHISPERS) do
@@ -546,6 +547,7 @@ function Messages:Reply(customer, template, window)
   if not ns.Session:IsOpen() or self:Quiet() or not self:IsOn(template) then return end
   local id = customer.key .. ":" .. template
   local now = GetTime()
+  if ns.Rivals.Muted(customer.key) and not ns.Customers:HasPaid(customer) then return end
   if repliedAt[id] and now - repliedAt[id] < (window or DEFAULT_WINDOW) then return end
   repliedAt[id] = now
   local russian = russianKeys[customer.key] and not self:IsCustom(template)

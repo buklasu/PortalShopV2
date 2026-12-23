@@ -304,6 +304,7 @@ local function wantsItFree(msg)
 end
 
 function Chat:OnWhisper(msg)
+  if not msg.guild and ns.Rivals:Heard(msg, "whisper") then return end
   if ns.Help:Answer(msg) then return end
   if wantsItFree(msg) then return end
   if ns.WalkUp and (ns.WalkUp:OnWhisper(msg) or ns.WalkUp:ChangeOrder(msg) or ns.WalkUp:Generic(msg)) then return end
@@ -375,6 +376,7 @@ function Chat:OnCustomerChat(customer, msg, where)
 end
 
 function Chat:OnGroup(msg)
+  if Customers:Find(msg.key) and ns.Rivals:Heard(msg, "group") then return end
   if ns.Help:Answer(msg) then return end
   if ns.WalkUp and ns.WalkUp:OnGroupChat(msg) then return end
   local customer = Customers:Find(msg.key)
@@ -383,11 +385,12 @@ function Chat:OnGroup(msg)
   self:OnCustomerChat(customer, msg, "group")
 end
 
-local function answerInvite(sender)
+local function answerInvite(sender, class)
   if not ns.Session:IsOpen() or not ns.Portals:Any() then return end
   local key = ns.Key(sender)
-  if ns.Sellers.Has(key) then
-    log("invite", sender, "", string.format(L["ignored: %s"], L["seller ad"]))
+  if ns.Rivals.Muted(key) or (ns.Rivals.Is(key, class) and not Customers:Find(key)) then
+    log("invite", sender, "", ns.Sellers.Has(key) and string.format(L["ignored: %s"], L["seller ad"])
+      or L["ignored: sender is a mage"])
     return
   end
   if ns.Group:IsBlocked(key) then return ns.Group:TellBlocked(sender, key) end
@@ -416,12 +419,15 @@ local function answerInvite(sender)
   ns.Changed()
 end
 
-function Chat:PARTY_INVITE_REQUEST(_, sender)
+local INVITER_GUID = 6
+
+function Chat:PARTY_INVITE_REQUEST(_, sender, ...)
+  local class = ns.ClassOf((select(INVITER_GUID, ...)))
   if not ns.Session:IsOpen() or not ns.db.profile.declineInvites or not ns.Portals:Any() then return end
   sender = ns.Text(sender)
   if not sender or ns.Tavern.Owns(ns.Key(sender)) or not ns.Test.AllowsName(sender) then return end
   ns.DeclineInvite()
-  C_Timer.After(INVITE_WAIT, function() answerInvite(sender) end)
+  C_Timer.After(INVITE_WAIT, function() answerInvite(sender, class) end)
 end
 
 local BUSY = ns.SystemPattern("ERR_ALREADY_IN_GROUP_S")
@@ -547,7 +553,7 @@ function Chat.JoinRequest(sender)
     ns.Changed()
     return
   end
-  if customer then return end
+  if customer or ns.Rivals.Muted(key) or ns.Sellers.Has(key) then return end
   if not ns.Portals:CanPort() then return end
   customer = Customers:Add(sender, "invite")
   if ns.Group:MustPayFirst(customer) then return ns.Group:AskPayFirst(customer) end

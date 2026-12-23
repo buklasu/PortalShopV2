@@ -1266,3 +1266,11 @@ L["With Steam Deck Mode or the small window: PortalShop is above your action bar
 L["R2 hides the window"] = true
 L["While the shop is open: R2 hides the window, R2 again brings it back. The shop keeps working. In a fight and with the shop closed R2 is your own button."] = true
 L["closed"] = true
+L["Complains about the addon"] = true
+L["They write things like fix your addon or bot. Said once, then the shop leaves them alone until they ask for something."] = true
+L["lol sorry bro, making my own addon and its still buggy. my bad"] = true
+L["haha sorry man, im working on my own addon and its still a bit dumb.. my bad"] = true
+L["complains about the addon: one sorry, then quiet"] = true
+L["complains about the addon, dropped"] = true
+L["sells portals too, dropped"] = true
+L["quiet: complained about the addon"] = true

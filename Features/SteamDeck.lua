@@ -18,8 +18,12 @@ local owner = CreateFrame("Frame", "PortalShopV2SteamDeckOwner", UIParent)
 local tradeAt = 0
 local bound
 
+local loud = false            -- a trade is on, so clicks are worth a line
+
+-- Only while the shop is open (or a trade begun then is still on): somebody who
+-- trades you in a dungeon leaves A and your jump alone.
 local function on()
-  return ns.db and ns.db.profile.steamDeck
+  return ns.db and ns.db.profile.steamDeck and (loud or ns.Session:IsOpen())
 end
 
 local function trading()
@@ -32,7 +36,6 @@ end
 
 local KEEP = 300              -- own list too: the shop's log pushes old lines out
 local startAt = 0
-local loud = false            -- a trade is on, so clicks are worth a line
 
 -- One line for the last trade: seconds since it opened, and what happened.
 local function log(...)
@@ -123,7 +126,7 @@ end
 
 local COUNTDOWN = 3.1
 local HELD = 0.15            -- the A that pressed Trade has to be let go first
-local CVARS = { CursorCenteredYPos = false, GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0" }
+local CVARS = { CursorCenteredYPos = false, CursorStickyCentering = false, CursorFreelookCentering = false, GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0" }
 
 local blocker = CreateFrame("Frame", "PortalShopV2SteamDeckBlocker", UIParent)
 local clicker = CreateFrame("Frame", "PortalShopV2SteamDeckTrade", UIParent)
@@ -139,6 +142,19 @@ end
 
 local function freeClicker()
   if not InCombatLockdown() then ClearOverrideBindings(clicker) end
+end
+
+-- A is Jump the rest of the time. While a customer's trade is open, a press that
+-- hits nothing does nothing. ConsolePort's cursor and the pointer come first.
+local quiet = CreateFrame("Button", "PortalShopV2SteamDeckQuiet", UIParent)
+local QUIET_AFTER = 0.6
+
+local function holdJump()
+  if not InCombatLockdown() then SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton") end
+end
+
+local function freeJump()
+  if not InCombatLockdown() then ClearOverrideBindings(quiet) end
 end
 
 -- ConsolePort's cursor onto the Trade button; without ConsolePort, A is lent
@@ -190,26 +206,36 @@ local function giveCVars()
   saved().deckCVars = nil
 end
 
--- An addon cannot move the pointer, but the game has a centred cursor with a
--- height of its own (CursorCenteredYPos), and the Accept window is centred. So
--- the pointer is centred at Accept's height first and only then let go. The
--- height is learned from the last click that was accepted.
-local ACCEPT_HEIGHT = 0.462
+-- An addon cannot move the pointer. It comes back where you left it, and that is
+-- Accept unless you used the trackpad since. When it is not, the game's centred
+-- cursor helps: it has a height of its own (CursorCenteredYPos), and Accept is
+-- just left of the middle. A short push of the stick to the left is all that is
+-- left to do then.
 local CENTER_TIME = 0.1
-local lastClick
+local HALF_WIDTH, HALF_HEIGHT = 54, 9
 
-local function heightNow()
-  local _, y = GetCursorPosition()
-  local all = UIParent:GetHeight() * UIParent:GetEffectiveScale()
-  return all > 0 and (y or 0) / all or nil
+local function onAccept()
+  local ok, x, y = pcall(ns.TradeGuide.Spot)
+  if not ok or not x then return true end
+  local px, py = GetCursorPosition()
+  local scale = UIParent:GetEffectiveScale()
+  px, py = (px or 0) / scale, (py or 0) / scale
+  return math.abs(px - x) <= HALF_WIDTH and math.abs(py - y) <= HALF_HEIGHT, x, y
 end
 
-local function centre()
-  local height = saved().deckAccept or ACCEPT_HEIGHT
+local function centre(y)
   if SetGamePadCursorControl then pcall(SetGamePadCursorControl, false) end
-  pcall(SetCVar, "CursorCenteredYPos", string.format("%.3f", height))
+  pcall(SetCVar, "CursorCenteredYPos", string.format("%.3f", y / UIParent:GetHeight()))
+  -- Without this one the game puts the pointer back where it was before.
+  pcall(SetCVar, "CursorStickyCentering", "1")
+  pcall(SetCVar, "CursorFreelookCentering", "1")
   pcall(SetCVar, "GamePadCursorCentering", "1")
   if SetGamePadFreeLook then pcall(SetGamePadFreeLook, true) end
+end
+
+local function letGo()
+  if SetGamePadFreeLook then pcall(SetGamePadFreeLook, false) end
+  if SetGamePadCursorControl then pcall(SetGamePadCursorControl, true) end
 end
 
 local function pointerOn()
@@ -219,17 +245,28 @@ local function pointerOn()
   local addon = port()
   if addon and addon.SetCursorObstructor then pcall(addon.SetCursorObstructor, addon, blocker, true) end
   takeCVars()
-  lastClick = nil
   local mine = round
-  C_Timer.After(HELD - CENTER_TIME, function() if pointing and mine == round then centre() end end)
+  local function still() return pointing and mine == round end
   C_Timer.After(HELD, function()
-    if not pointing or mine ~= round then return end
-    pcall(SetCVar, "GamePadCursorCentering", "0")
-    if SetGamePadFreeLook then pcall(SetGamePadFreeLook, false) end
-    if SetGamePadCursorControl then pcall(SetGamePadCursorControl, true) end
+    if not still() then return end
+    letGo()
     local ok, control = pcall(function() return IsGamePadCursorControlEnabled() end)
     local read, key = pcall(GetCVar, "GamePadCursorLeftClick")
     log("pointer-on", pointer(), "control " .. tostring(ok and control), "A key " .. tostring(read and key))
+    C_Timer.After(0.03, function()
+      if not still() then return end
+      local there, x, y = onAccept()
+      if there or not y then return end
+      centre(y)
+      C_Timer.After(CENTER_TIME, function()
+        if not still() then return end
+        letGo()
+        pcall(SetCVar, "GamePadCursorCentering", "0")
+        C_Timer.After(0.05, function()
+          if still() then log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y)) end
+        end)
+      end)
+    end)
   end)
 end
 
@@ -262,6 +299,7 @@ function SteamDeck:TradeShow()
   log("trade-show", date("%H:%M:%S"), math.floor(width or 0) .. "x" .. math.floor(height or 0),
     port() and "ConsolePort" or "no ConsolePort")
   closeMenu()
+  holdJump()
   -- Twice: the cursor's own first pick comes a moment after the window. Food and
   -- water go in first, or the presses would not count.
   local tries = 0
@@ -317,7 +355,6 @@ function SteamDeck:Accepted(_, mine, theirs)
   log("accept", mine == 1 and "YOU ACCEPTED" or "not yet", theirs == 1 and "they accepted" or "they wait")
   accepted = mine == 1
   if accepted then
-    if pointing and lastClick and lastClick > 0.2 and lastClick < 0.8 then saved().deckAccept = lastClick end
     presses = 0
     freeClicker()
     pointerOff()
@@ -333,6 +370,8 @@ function SteamDeck:TradeClosed()
   round, presses = round + 1, 0
   pointerOff()
   freeClicker()
+  local mine = round
+  C_Timer.After(QUIET_AFTER, function() if mine == round then freeJump() end end)
   C_Timer.After(0.3, function()
     if not (TradeFrame and TradeFrame:IsShown()) then onPopup(JOIN) end
   end)
@@ -341,7 +380,6 @@ end
 -- A real click reached the game during a trade: proof that A works as one.
 function SteamDeck:Click(_, button)
   if not on() or not loud then return end
-  if pointing then lastClick = heightNow() end
   log("click", button, pointer(), pointing and "pointer up" or "pointer down")
 end
 
@@ -370,6 +408,7 @@ function SteamDeck:OnEnable()
   self:RegisterEvent("PLAYER_REGEN_DISABLED", function()
     release()
     freeClicker()
+    freeJump()
     pointerOff()
   end)
   if StaticPopup_Show then hooksecurefunc("StaticPopup_Show", function(which, ...) pcall(onPopup, which, ...) end) end

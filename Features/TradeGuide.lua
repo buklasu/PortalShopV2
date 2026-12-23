@@ -202,6 +202,8 @@ local function spot()
   return x, y
 end
 
+TradeGuide.Spot = spot
+
 local function learn()
   local x, y = mouse()
   if offerChanged() then y = y + CHANGED_DOWN end

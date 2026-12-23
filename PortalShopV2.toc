@@ -97,6 +97,7 @@ Features\Relay.lua
 Features\Chat.lua
 Features\Leads.lua
 Features\Sellers.lua
+Features\Rivals.lua
 Features\Inbox.lua
 Features\Trade.lua
 Features\Dispense.lua

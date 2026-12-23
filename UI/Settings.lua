@@ -471,6 +471,7 @@ Settings.MESSAGES = {
     { key = "paidRight", text = L["They say they paid, and they did"], hint = L["They get the portal they paid for."] },
     { key = "whereCity", text = L["Where are you, no place set"], hint = L["The same in a city you have written no place for."] },
     { key = "noGems", text = L["Asks for mana gems"], hint = L["They cannot be traded. Not taken for water any more."] },
+    { key = "addonSorry", text = L["Complains about the addon"], hint = L["They write things like fix your addon or bot. Said once, then the shop leaves them alone until they ask for something."] },
     { key = "samePrice", text = L["Asks for a lower price"], hint = L["They haggle before paying. Said once a minute at most."] },
     { key = "waitPortal", text = L["Paid, another portal is open"], hint = L["They paid while a portal to another city is open: wait for yours. Instead of Thanks."] },
     { key = "dealNo", text = L["You cancelled on less"], hint = L["They put in too little and you pressed Cancel."] },

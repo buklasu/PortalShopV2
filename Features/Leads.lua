@@ -239,6 +239,11 @@ function Leads:OnPublic(msg)
     return
   end
   if not ns.db.profile.readChannels or msg.watched == false then return end
+  if ns.Rivals.IsAd(msg.text) then
+    ns.Sellers.Seen(msg)
+    log(msg.sender, msg.text, string.format(L["ignored: %s"], L["seller ad"]))
+    return
+  end
   local parsed = Parser.Parse(msg.text)
   local kind, reason, sure = Intent.Portal(parsed, ns.Sellers.Names())
   if kind == Intent.SELL then ns.Sellers.Seen(msg) end
