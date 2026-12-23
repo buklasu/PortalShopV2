@@ -278,7 +278,8 @@ end
 local function read(text)
   if ns.Parser.WantsEnchant(text) then return nil end
   local words = {}
-  for word in string.gmatch(string.lower(ns.Polish.Ascii(text)), "[%w]+") do words[#words + 1] = word end
+  local plain = ns.Parser.WithoutTimes(string.lower(ns.Polish.Ascii(text)))
+  for word in string.gmatch(plain, "[%w]+") do words[#words + 1] = word end
   local said = { kinds = 0 }
   -- "2 water 1 food" puts the number first, "water 2 food 1" after: the first
   -- kind word decides which way every number is read.

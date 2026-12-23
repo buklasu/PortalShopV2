@@ -513,9 +513,22 @@ end
 local PARTY_SETTLE = 3
 local partyCheck
 
+-- Someone is still to come in: a party now would only be made a raid again.
+local function awaited()
+  for _, customer in ipairs(Customers:All()) do
+    local status = customer.status
+    if not customer.demo and (status == "queued" or status == "busy" and ns.db.profile.retryBusy) then return true end
+  end
+  return false
+end
+
 function Group:BackToParty()
   partyCheck = nil
   if not ns.db.profile.autoRaid or not IsInRaid() or not ns.IsLeader() or InCombatLockdown() then return end
+  if awaited() then
+    partyCheck = self:ScheduleTimer("BackToParty", PARTY_SETTLE)
+    return
+  end
   -- Never while an invite is out: it would land in a group that changed under it.
   if openInvites() > 0 or GetNumGroupMembers() > PARTY_SIZE then return end
   ns.MakeParty()

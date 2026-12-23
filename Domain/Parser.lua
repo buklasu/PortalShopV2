@@ -152,6 +152,16 @@ local function guess(word)
   return found
 end
 
+-- "ok 2 sec", "5min", "1 moment": a wait, not an amount.
+local TIME = set({ "sec", "secs", "second", "seconds", "min", "mins", "minute", "minutes", "minutka", "minutki", "minuty",
+  "minut", "hour", "hours", "hr", "hrs", "moment", "moments", "sek", "sekund", "sekundy", "sekunde" })
+
+function Parser.WithoutTimes(text)
+  return (string.gsub(text, "%f[%w]%d+%s*(%a+)%f[%A]", function(word)
+    if TIME[string.lower(word)] then return " " end
+  end))
+end
+
 local function tokens(message)
   local text = ns.Russian.Lower(string.lower(ns.Polish.Ascii(message)))
   text = string.gsub(" " .. text .. " ", "%s%+%s", " yes ")
@@ -164,7 +174,7 @@ local function tokens(message)
   text = string.gsub(text, "|r", "")
   text = string.gsub(text, "|h.-|h%[(.-)%]|h", " %1 ")
   text = string.gsub(ns.Russian.Letters(text), "[^%w\128-\255]+", " ")
-  text = ns.Russian.Translate(text)
+  text = Parser.WithoutTimes(ns.Russian.Translate(text))
   for _, pair in ipairs(JOINED) do text = string.gsub(text, pair[1], pair[2]) end
   for _, pair in ipairs(ns.TOWN_JOINED) do text = string.gsub(text, pair[1], pair[2]) end
   local words = {}

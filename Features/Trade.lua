@@ -84,6 +84,7 @@ function Trade:Read()
   if not current or current.closed then return end
   local offered, given = ns.TradeMoney()
   current.offered = offered or current.offered
+  current.best = math.max(current.best or 0, current.offered or 0)
   current.given = given or current.given
   if not current.frozen then current.goods = readGoods() end
   ns.Changed()
@@ -173,7 +174,12 @@ function Trade:Close()
   if not trade or trade.closed then return end
   trade.closed = true
   self:ScheduleTimer(function()
-    if not trade.done then pcall(tradeNote, trade, false) end
+    if not trade.done then
+      pcall(tradeNote, trade, false)
+      -- The whole price was in it: they meant to pay, so no block for that.
+      local customer = trade.name and Customers:Find(ns.Key(trade.name))
+      if customer and customer.paid + (trade.best or 0) >= Customers:Price(customer) then customer.meantToPay = true end
+    end
   end, 1.5)
   self:ScheduleTimer(function()
     if current == trade then

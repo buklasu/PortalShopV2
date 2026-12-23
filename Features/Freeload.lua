@@ -50,6 +50,14 @@ local function catch(watch)
   -- Only someone who really paid for their food or water is let off once.
   -- An unpaid order and a free portal: blocked like anyone else.
   if ns.Supplies.PaidFor(customer.key) and not toldBefore(customer.key) then return tellSeparate(watch) end
+  if customer.meantToPay then
+    ns.Log.Add("portal", customer.name, portal.name, L["took the portal, their gold was in a trade that was cancelled"])
+    local note = L["%s took your portal to %s, but the trade with their gold was cancelled. Not blocked. Click here to block."]
+    ns.Notify(string.format(note, customer.name, portal.name), "warn", NOTICE_SECONDS, function()
+      ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
+    end)
+    return
+  end
   ns.Log.Add("portal", customer.name, portal.name, L["took the portal without paying"])
   ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true, true)
   ns.addon:SendMessage(ns.CAUGHT, customer, portal, ns.Customers:Price(customer))

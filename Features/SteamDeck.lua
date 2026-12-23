@@ -152,7 +152,9 @@ local QUIET_AFTER = 0.6
 local JUMP_KEY = "PADDRIGHT"
 
 local function holdJump()
-  if not InCombatLockdown() then SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton") end
+  if InCombatLockdown() then return end
+  SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton")
+  SetOverrideBindingClick(quiet, false, JUMP_KEY, quiet:GetName(), "LeftButton")
 end
 
 -- With the Accept window up, Steam moves the pointer from the centre onto Accept
@@ -165,6 +167,13 @@ end
 
 local function freeJump()
   if not InCombatLockdown() then ClearOverrideBindings(quiet) end
+end
+
+-- The Accept window is gone and the trade goes on: the D-pad moves ConsolePort's
+-- cursor again, and still casts nothing.
+local function easePad()
+  freeJump()
+  holdJump()
 end
 
 -- ConsolePort's cursor onto the Trade button; without ConsolePort, A is lent
@@ -335,6 +344,7 @@ function SteamDeck:Confirm()
   if not on() then return end
   presses = presses + 1
   log("confirm", presses)
+  holdPad()
   if presses >= 2 then return pointerOn() end
   local mine = round
   C_Timer.After(COUNTDOWN, function() if mine == round and presses == 1 then pointerOn() end end)
@@ -346,6 +356,7 @@ function SteamDeck:ConfirmGone()
   log("confirm-gone")
   presses = 0
   pointerOff()
+  if loud then easePad() end
   local mine = round
   C_Timer.After(0.1, function() if mine == round and presses == 0 and not accepted then toTrade(true) end end)
 end

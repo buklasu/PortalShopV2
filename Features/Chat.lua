@@ -274,7 +274,7 @@ local function refuses(text)
 end
 
 function Chat.PartySize(text)
-  local lower = " " .. string.lower(text) .. " "
+  local lower = " " .. Parser.WithoutTimes(string.lower(text)) .. " "
   for _, pattern in ipairs(PARTY) do
     local count = tonumber(string.match(lower, pattern))
     if count and count >= 2 and count <= PARTY_MAX then return count end

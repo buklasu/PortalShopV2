@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cff73b8ffPortalShop|r |cffffd100BukLasu|r
 ## Notes: Sells your portals for you. Answers whispers, invites, checks the gold and puts the right portal on one key. /pshop2
-## Version: v4.14.0
+## Version: v4.14.1
 ## Author: Streambliss
 ## X-Edited-By: BukLasu
 ## X-Website: https://streambliss.cloud
