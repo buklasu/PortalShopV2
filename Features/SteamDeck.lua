@@ -123,7 +123,7 @@ end
 
 local COUNTDOWN = 3.1
 local HELD = 0.15            -- the A that pressed Trade has to be let go first
-local CVARS = { GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0" }
+local CVARS = { CursorCenteredYPos = false, GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0" }
 
 local blocker = CreateFrame("Frame", "PortalShopV2SteamDeckBlocker", UIParent)
 local clicker = CreateFrame("Frame", "PortalShopV2SteamDeckTrade", UIParent)
@@ -176,7 +176,7 @@ local function takeCVars()
     local ok, now = pcall(GetCVar, name)
     if ok and type(now) == "string" then
       keep[name] = now
-      pcall(SetCVar, name, value)
+      if value then pcall(SetCVar, name, value) end
     end
   end
   saved().deckCVars = keep
@@ -190,6 +190,28 @@ local function giveCVars()
   saved().deckCVars = nil
 end
 
+-- An addon cannot move the pointer, but the game has a centred cursor with a
+-- height of its own (CursorCenteredYPos), and the Accept window is centred. So
+-- the pointer is centred at Accept's height first and only then let go. The
+-- height is learned from the last click that was accepted.
+local ACCEPT_HEIGHT = 0.462
+local CENTER_TIME = 0.1
+local lastClick
+
+local function heightNow()
+  local _, y = GetCursorPosition()
+  local all = UIParent:GetHeight() * UIParent:GetEffectiveScale()
+  return all > 0 and (y or 0) / all or nil
+end
+
+local function centre()
+  local height = saved().deckAccept or ACCEPT_HEIGHT
+  if SetGamePadCursorControl then pcall(SetGamePadCursorControl, false) end
+  pcall(SetCVar, "CursorCenteredYPos", string.format("%.3f", height))
+  pcall(SetCVar, "GamePadCursorCentering", "1")
+  if SetGamePadFreeLook then pcall(SetGamePadFreeLook, true) end
+end
+
 local function pointerOn()
   if pointing or not on() or InCombatLockdown() then return end
   pointing = true
@@ -197,9 +219,12 @@ local function pointerOn()
   local addon = port()
   if addon and addon.SetCursorObstructor then pcall(addon.SetCursorObstructor, addon, blocker, true) end
   takeCVars()
+  lastClick = nil
   local mine = round
+  C_Timer.After(HELD - CENTER_TIME, function() if pointing and mine == round then centre() end end)
   C_Timer.After(HELD, function()
     if not pointing or mine ~= round then return end
+    pcall(SetCVar, "GamePadCursorCentering", "0")
     if SetGamePadFreeLook then pcall(SetGamePadFreeLook, false) end
     if SetGamePadCursorControl then pcall(SetGamePadCursorControl, true) end
     local ok, control = pcall(function() return IsGamePadCursorControlEnabled() end)
@@ -292,6 +317,7 @@ function SteamDeck:Accepted(_, mine, theirs)
   log("accept", mine == 1 and "YOU ACCEPTED" or "not yet", theirs == 1 and "they accepted" or "they wait")
   accepted = mine == 1
   if accepted then
+    if pointing and lastClick and lastClick > 0.2 and lastClick < 0.8 then saved().deckAccept = lastClick end
     presses = 0
     freeClicker()
     pointerOff()
@@ -315,6 +341,7 @@ end
 -- A real click reached the game during a trade: proof that A works as one.
 function SteamDeck:Click(_, button)
   if not on() or not loud then return end
+  if pointing then lastClick = heightNow() end
   log("click", button, pointer(), pointing and "pointer up" or "pointer down")
 end
 

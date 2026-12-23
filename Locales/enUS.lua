@@ -1265,3 +1265,4 @@ L["Always on top"] = true
 L["With Steam Deck Mode or the small window: PortalShop is above your action bars, chat and other addons, with a solid background. The trade and Accept windows stay above it. Turning it on or off reloads the game's interface."] = true
 L["R2 hides the window"] = true
 L["While the shop is open: R2 hides the window, R2 again brings it back. The shop keeps working. In a fight and with the shop closed R2 is your own button."] = true
+L["closed"] = true

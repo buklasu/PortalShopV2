@@ -60,13 +60,16 @@ local TICK = 0.5
 local MINUTE, HOUR = 60, 3600
 local DEFAULT_POINT = { "CENTER", UIParent, "CENTER", 320, 60 }
 
+local stripHeight = SEG_HEIGHT
+
 -- The small window (Steam Deck): narrow, big letters, only what you need while
 -- playing. Chosen when the interface loads.
 local function shrink()
   WIDTH, PAD, INNER = 300, 10, 280
   HERO_TOP, HERO_HEIGHT = 40, 80
   STRIP_BASE = HERO_TOP + HERO_HEIGHT + 6
-  CARD_GAP, ROWS, MIN_ROWS = 6, 5, 3
+  CARD_GAP, ROWS, MIN_ROWS = 6, 5, 2
+  SEG_HEIGHT, SEG_ICON, stripHeight = 34, 22, 34
   ROW_HEIGHT, ROW_TILE, NAME_WIDTH = 38, 35, 136
   FOOTER_HEIGHT, FOOTER_GAP, CREDIT_ROW = 50, 6, 10
 end
@@ -74,7 +77,6 @@ end
 local frame, strip, list, notice, emptyText, footer, header, tradeBox
 local rows, cells, conjureCells, ghosts = {}, {}, {}, {}
 local needs, needsKey = {}, ""
-local stripHeight = SEG_HEIGHT
 
 local function paintCell(cell)
   local alpha = cell.selected and TILE_ON_ALPHA or cell.hover and TILE_HOVER_ALPHA or TILE_ALPHA
@@ -101,6 +103,15 @@ local function newCell(name, body)
   cell.count = UI.Title(cell, 11, C.soft)
   cell.count:SetPoint("BOTTOMLEFT", cell.icon, "BOTTOMRIGHT", 7, -1)
   cell.what = UI.Title(cell, 10, C.faint)
+  if ns.small then
+    cell.label:SetFont(UI.TITLE_FONT, 16, "")
+    cell.label:ClearAllPoints()
+    cell.label:SetPoint("LEFT", cell.icon, "RIGHT", 7, 0)
+    cell.count:SetFont(UI.TITLE_FONT, 16, "")
+    cell.count:ClearAllPoints()
+    cell.count:SetPoint("RIGHT", -9, 0)
+    cell.what:Hide()
+  end
   cell:HookScript("OnEnter", function()
     cell.hover = true
     paintCell(cell)
@@ -139,6 +150,10 @@ local function layoutCell(cell, index, count)
 end
 
 local function conjureCellsFor(shown)
+  if ns.small then
+    needsKey = ns.Conjure.Key(needs)
+    return
+  end
   for i, need in ipairs(needs) do
     local cell = conjureCells[i] or buildConjureCell(i)
     cell.icon:SetTexture(ns.Stock.Icon(need.entry) or UI.UNKNOWN_ICON)
@@ -155,11 +170,6 @@ local function conjureCellsFor(shown)
 end
 
 local function rebuildCells()
-  if ns.small then
-    needsKey, stripHeight = ns.Conjure.Key(needs), 1
-    strip:SetHeight(stripHeight)
-    return
-  end
   local offered = ns.Portals:Offered()
   local shown = {}
   for i, portal in ipairs(offered) do
@@ -206,6 +216,19 @@ local function showLeft(cell, left)
   cell.what:SetText(cell.wide and UI.Upper(L["Open"]) or "")
 end
 
+-- Small: only what matters while playing, which portal stands and for how long.
+local function showSmall(cell, left)
+  if left then
+    local seconds = math.ceil(left)
+    cell.count:SetText(string.format("%d:%02d", math.floor(seconds / MINUTE), seconds % MINUTE))
+  else
+    cell.count:SetText(L["closed"])
+  end
+  UI.Color(cell.count, left and C.good or C.faint)
+  cell.icon:SetDesaturated(not left)
+  cell.icon:SetAlpha(left and 1 or 0.45)
+end
+
 local function refreshConjure()
   needs = ns.Conjure.Needs()
   if ns.Conjure.Key(needs) ~= needsKey then ns.Secure.Run("portals", rebuildCells) end
@@ -225,13 +248,19 @@ local function refreshStrip()
   for _, cell in ipairs(cells) do
     if cell:IsShown() then
       local left = ns.Portals:Left(cell.key)
-      if left then
+      if ns.small then
+        showSmall(cell, left)
+      elseif left then
         showLeft(cell, left)
       else
         showCount(cell, waiting[cell.key] or 0, paid[cell.key] and C.gold or C.soft)
       end
       cell.selected = due ~= nil and due.key == cell.key
       paintCell(cell)
+      if ns.small and left then
+        UI.Paint(cell.bg, C.good, 0.16)
+        UI.Color(cell.label, C.text)
+      end
     end
   end
 end
