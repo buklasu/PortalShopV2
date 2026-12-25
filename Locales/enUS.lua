@@ -1453,3 +1453,8 @@ L["Deck view"] = true
 L["For the Steam Deck, with big letters: five customers down the right side and what the current one writes at the bottom. It follows the customer who is on now, until you click another. Turning it on or off reloads the game's interface."] = true
 
 L["Next key"] = true
+
+L["says they arrived"] = true
+L["Great, thanks! Have a good one!"] = true
+L["You're right, you paid. Which city? {cities}"] = true
+L["never named a city, took the portal to %s"] = true

@@ -327,7 +327,24 @@ local function wantsItFree(msg)
   return told
 end
 
+-- "1 stack of each": of water and of food.
+local function ofEach(msg)
+  local text = string.lower(msg.text)
+  local from, to, count = string.find(text, "(%d*)%s*stacks?%s+of%s+each")
+  if not from then from, to, count = string.find(text, "(%d*)%s*stacks?%s+each%f[%A]") end
+  if not from or ns.Supplies:Find(msg.key) then return msg end
+  local parsed = Parser.Parse(msg.text)
+  if parsed.supply or parsed.sellHard then return msg end
+  count = count ~= "" and count or "1"
+  local copy = {}
+  for key, value in pairs(msg) do copy[key] = value end
+  copy.text = string.sub(msg.text, 1, from - 1) .. count .. " water and " .. count .. " food" .. string.sub(msg.text, to + 1)
+  return copy
+end
+
 function Chat:OnWhisper(msg)
+  if ns.Session:IsOpen() and ns.Help.After(msg) then return end
+  msg = ofEach(msg)
   if ns.Counter:Listen(msg) then return end
   if not msg.guild and ns.Rivals:Heard(msg, "whisper") then return end
   if ns.Help:Answer(msg) then return end

@@ -145,6 +145,15 @@ function Portals:OpenKeys()
   return keys
 end
 
+-- The city of the portal you opened last, while it is still open.
+function Portals:LastOpen()
+  local latest
+  for _, dest in ipairs(self:OpenKeys()) do
+    if not latest or castAt[dest] > castAt[latest] then latest = dest end
+  end
+  return latest
+end
+
 function Portals:AnyOpen()
   for dest in pairs(castAt) do
     if self:IsOpen(dest) then return true end

@@ -223,6 +223,8 @@ local WHISPERS = {
   friendPaid = { L["{there} paid for you. {city} is next."] },
   mapPin = { L["Click for my spot: {pin}"] },
   portalAgain = { L["The portal closed before you took it. I'll open a new one for you, no extra cost."] },
+  arrived = { L["Great, thanks! Have a good one!"] },
+  paidWhere = { L["You're right, you paid. Which city? {cities}"] },
   paidRight = { L["You're right, you paid. Your portal is next."] },
   whereSpot = { L["I'm in {where}, {spot}. Look for {me}."] },
   whereCity = { L["I'm in {where}. Look for {me} on the map."] },
@@ -307,7 +309,7 @@ local NEW_SPARE = {
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
   "groupedGoods", "groupedAny", "stillGrouped", "stillGroupedPortal", "sureGoods", "sureAgain", "firstPart", "checkGoods", "offerGoods", "offerOne", "askGoodsBoth", "askEach", "askToo", "askOffer", "askPrice", "askFirst", "aboutGoods", "lowerLevel", "noDiscount", "affordLess", "affordOne", "affordBoth", "layerSoon", "layerLeave", "layerStuck", "whereAmI", "comeToMe", "howTrade", "stuckGoods", "stuckGoodsOnly", "stuckPortal", "joinMineGoods", "joinMinePortal", "noRush", "tooPricey", "goodbye", "bot", "rude", "noSummon", "noPortal", "groupedPortal", "groupedPortalHi", "groupedShort", "partyPrice", "bothSure", "bothGrouped", "bothCity", "bothOffer", "bothAsk", "bothAskEach", "goodsBeforePortal", "justPortal", "tradeMe", "clickIt", "portalWaits", "youAreNext", "oneBefore", "someBefore", "onlyPortal", "shortBoth", "shortPortal", "shortGoods", "thanksGoods", "thanksGoodsTip", "thanksGoodsNext", "thanksGoodsOpen", "thanksGoodsWait", "wrongTold", "wrongUnseen", "wrongNoCome", "wrongNoRefund", "wrongAgain", "myMistake", "myMail", "myCome", "myHere", "myHereIn", "onBreak",
-  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
+  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "paidWhere", "arrived", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
 for key, lines in pairs(ns.Polish.WHISPERS) do

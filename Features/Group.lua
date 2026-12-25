@@ -367,6 +367,32 @@ local function complete(customer, kick)
   Customers:Drop(customer, L["done"])
 end
 
+-- Paid, never said which city, and went through an open portal anyway. Where
+-- they are now tells the city. Out of your group: the portal that was open.
+local function wentAnyway(customer)
+  if customer.dest or customer.demo or customer.pickup or ns.TipsOnly() then return false end
+  if customer.paid <= 0 or not Customers:HasPaid(customer) then return false end
+  local city, sure
+  if customer.unit then
+    if ns.CanSee(customer.unit) then return false end
+    local _, name = ns.CityOf(customer.unit)
+    city = name and ns.CityKey(name)
+    for _, portal in ipairs(ns.PORTALS) do
+      if name and not city and portal.around == name then city = portal.key end
+    end
+    if not city or city == ns.Portals:Here() then return false end
+    sure = true
+  else
+    city = ns.Portals:LastOpen()
+    if not city then return false end
+  end
+  customer.dest = city
+  ns.Log.Add("group", customer.name, "", string.format(L["never named a city, took the portal to %s"], ns.PortalByKey(city).name))
+  complete(customer, customer.unit ~= nil)
+  ns.Help.OweGuess(customer, sure)
+  return true
+end
+
 local function sameCity(unit, mine, theirs, zone)
   if ns.CanSee(unit) then return true end
   local here = ns.PortalByKey(ns.Portals:Here())
@@ -438,6 +464,8 @@ local function settle(customer, present)
     end
   elseif status == "ported" then
     complete(customer, false)
+  elseif (status == "joined" or status == "paid") and wentAnyway(customer) then
+    return
   elseif status == "joined" or status == "paid" then
     local unpaid = customer.paid <= 0 and not ns.TipsOnly()
     Customers:SetStatus(customer, unpaid and "unpaid" or "left")
@@ -471,6 +499,8 @@ local function age(customer, now)
       return true
     end
     if retry then Group:Invite(customer) end
+  elseif status == "paid" and customer.unit and wentAnyway(customer) then
+    return true
   elseif ns.Flow.Expires(status) and since > ns.Flow.Expires(status) then
     Customers:Drop(customer, L["no answer, dropped"])
     return true

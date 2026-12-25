@@ -28,11 +28,12 @@ ns.PORTALS = {
   },
   {
     key = "undercity", spell = 11418, teleport = 3563, name = "Undercity", short = "UC",
-    around = "Tirisfal Glades", words = { "undercity", "uc", "under", "undercit", "udercity", "undacity" }, near = { "ud" },
+    around = "Tirisfal Glades", words = { "undercity", "uc", "under", "undercit", "udercity", "undacity" }, near = { "ud", "und", "unde", "uv", "ux", "ucc", "uuc", "uvc", "ucu", "undi", "undy" },
   },
   {
     key = "thunderbluff", spell = 11420, teleport = 3566, name = "Thunder Bluff", short = "TB",
     around = "Mulgore", words = { "thunderbluff", "thunder", "bluff", "tb" },
+    near = { "tbb", "ttb", "tn", "tv", "thb", "thund", "bluf" },
   },
   {
     key = "silvermoon", spell = 32267, teleport = 32272, name = "Silvermoon", short = "SMC",

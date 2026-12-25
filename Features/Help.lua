@@ -303,10 +303,19 @@ function Help.Owe(customer)
   owedList()[customer.key] = { at = time(), dest = customer.dest, paid = customer.paid }
 end
 
+-- The city was only worked out from the portal: for ten minutes anyone who
+-- comes back for one gets it without paying again.
+local GUESS_FOR = 600
+
+function Help.OweGuess(customer, sure)
+  if customer.demo then return end
+  owedList()[customer.key] = { at = time(), dest = customer.dest, paid = customer.paid, guess = true, sure = sure }
+end
+
 function Help.Owed(key)
   local entry = key and owedList()[key]
   if not entry then return nil end
-  if time() - entry.at > OWED_FOR then
+  if time() - entry.at > (entry.guess and GUESS_FOR or OWED_FOR) then
     owedList()[key] = nil
     return nil
   end
@@ -333,6 +342,47 @@ local function giveBack(msg, entry)
   ns.Log.Add("whisper", msg.sender, msg.text, L["paid before, gets the portal"])
   if ns.Group:Has(msg.key) then ns.Group:UpdateRoster() else ns.Group:Invite(customer) end
   ns.Changed()
+end
+
+local ARRIVED = { "already there", "already arrived", "already in uc", "already in und", "already in tb", "already in thu",
+  "%f[%a]i'?m there", "i arrived", "%f[%a]made it", "got there", "already used", "used the portal", "took the portal" }
+local NOT_ARRIVED = { "not there", "never", "didn'?t", "wrong", "cant", "can't", "how ", "%?" }
+
+-- Paid and through: they say so, or come back within ten minutes because the
+-- portal they were taken to have used was not theirs. True when dealt with.
+function Help.After(msg)
+  local customer, entry = ns.Customers:Find(msg.key), Help.Owed(msg.key)
+  local paid = customer and (customer.paid or 0) > 0 and ns.Customers:HasPaid(customer) and not customer.pickup
+  if not paid and not entry then return false end
+  local text = lowered(msg.text)
+  if has(text, ARRIVED) and not has(text, NOT_ARRIVED) and not (customer and customer.unit and ns.CanSee(customer.unit)) then
+    if paid then
+      customer.dest = customer.dest or ns.Portals:LastOpen()
+      ns.Session:RecordSale(customer)
+      if customer.unit and ns.db.profile.autoKick then ns.Group:QueueKick(customer.name) end
+      ns.Customers:Drop(customer, L["done"])
+    end
+    Help.Settled(msg.key)
+    if not ns.WalkUp.HandOn(msg.key) then
+      ns.Messages:Reply({ key = msg.key, name = msg.sender, paid = 0 }, "arrived", 300)
+    end
+    ns.Log.Add("whisper", msg.sender, msg.text, L["says they arrived"])
+    ns.Changed()
+    return true
+  end
+  if customer or not entry or not entry.guess or Help.SaysWrong(msg.text) then return false end
+  local parsed = ns.Parser.Parse(msg.text)
+  if parsed.sellHard or not (saysPaid(msg.text) or parsed.portal or parsed.dest or parsed.invite) then return false end
+  customer = ns.Customers:Add(msg.sender, "whisper", msg.class)
+  customer.paid, customer.agreedPrice, customer.replied = entry.paid, entry.paid, true
+  customer.dest = ns.Portals:Get(parsed.dest) and parsed.dests == 1 and parsed.dest or nil
+  customer.asked = customer.dest == nil or nil
+  Help.Settled(msg.key)
+  ns.Messages:Reply(customer, customer.dest and "paidRight" or "paidWhere", 30)
+  ns.Log.Add("whisper", msg.sender, msg.text, L["paid before, gets the portal"])
+  if ns.Group:Has(msg.key) then ns.Group:UpdateRoster() else ns.Group:Invite(customer, true) end
+  ns.Changed()
+  return true
 end
 
 -- Wrong portal ------------------------------------------------------------------------

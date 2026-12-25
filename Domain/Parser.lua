@@ -152,6 +152,25 @@ local function guess(word)
   return found
 end
 
+-- "unedr", "udner", "thudner": one slip in "under" or "thunder", two swapped
+-- letters count as one. Read only where a city belongs, see NEAR.
+local SLIPS = { { word = "under", key = "undercity" }, { word = "thunder", key = "thunderbluff" } }
+
+local function slip(word)
+  if #word < 4 or #word > 8 or NO_GUESS[word] then return nil end
+  for _, item in ipairs(SLIPS) do
+    if math.abs(#word - #item.word) <= 1 then
+      if distance(word, item.word) <= 1 then return item.key end
+      for i = 1, #word - 1 do
+        local swapped = string.sub(word, 1, i - 1) .. string.sub(word, i + 1, i + 1) .. string.sub(word, i, i)
+          .. string.sub(word, i + 2)
+        if swapped == item.word then return item.key end
+      end
+    end
+  end
+  return nil
+end
+
 -- "ok 2 sec", "5min", "1 moment": a wait, not an amount.
 local TIME = set({ "sec", "secs", "second", "seconds", "min", "mins", "minute", "minutes", "minutka", "minutki", "minuty",
   "minut", "hour", "hours", "hr", "hrs", "moment", "moments", "sek", "sekund", "sekundy", "sekunde" })
@@ -417,10 +436,10 @@ function Parser.Parse(message)
     if not key and WEAK[word] then
       local before, after = words[i - 1], words[i + 1]
       if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] then key = WEAK[word] end
-    elseif not key and NEAR[word] then
+    elseif not key and (NEAR[word] or slip(word)) then
       local before, after = words[i - 1], words[i + 1]
       if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] or PORTAL[after]
-        or i == 1 and result.supply then key = NEAR[word] end
+        or i == 1 and result.supply then key = NEAR[word] or slip(word) end
     end
     local town = townAt(words, i)
     if town then
@@ -466,6 +485,12 @@ function Parser.Parse(message)
   end
   readSignals(result, words, text, message)
   result.free = wantsFree(words, text) or nil
+  -- "can you port me or sell me a scroll?": buys, whatever the "sell" says.
+  if string.find(text, " port me ", 1, true) or string.find(text, " sell me ", 1, true) then
+    local ad = false
+    for _, word in ipairs(words) do ad = ad or word == "wts" or word == "selling" end
+    if not ad then result.sellHard, result.sellSoft, result.buyStrong = nil, nil, true end
+  end
   if string.find(text, " i can ", 1, true) or string.find(text, " can port you ", 1, true) then
     result.sellSoft = true
     result.buyWeak, result.ask = nil, nil
