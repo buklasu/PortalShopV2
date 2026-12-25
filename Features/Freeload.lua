@@ -58,6 +58,15 @@ local function catch(watch)
     end)
     return
   end
+  local payer = customer.with or ns.Counter.IsFriend(customer, portal.key)
+  if payer then
+    ns.Log.Add("portal", customer.name, portal.name, string.format(L["took the portal, %s paid for more people"], payer))
+    ns.Notify(string.format(L["%s took your portal to %s. %s paid for more people, so not blocked. Click here to block."],
+      customer.name, portal.name, payer), "warn", NOTICE_SECONDS, function()
+      ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
+    end)
+    return
+  end
   ns.Log.Add("portal", customer.name, portal.name, L["took the portal without paying"])
   ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true, true)
   ns.addon:SendMessage(ns.CAUGHT, customer, portal, ns.Customers:Price(customer))
@@ -69,12 +78,9 @@ local function catch(watch)
   end)
 end
 
+-- Left without paying and nobody saw them take the portal: they changed their mind.
 local function unproven(watch)
-  local customer, portal = watch.customer, watch.portal
-  local text = L["%s left without paying while your portal to %s was open. Nobody saw them take it, so not blocked. Click here to block."]
-  ns.Notify(string.format(text, customer.name, portal.name), "warn", NOTICE_SECONDS, function()
-    ns.Group:Block(customer.name, ns.Reports.UNPAID, portal.key, true)
-  end)
+  ns.Log.Add("portal", watch.customer.name, watch.portal.name, L["left without paying, not seen taking the portal"])
 end
 
 local function standsAtPortal(watch, unit)

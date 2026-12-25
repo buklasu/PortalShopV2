@@ -73,7 +73,7 @@ local NEGATE = set({ "not", "dont", "except", "without" })
 local BRIDGE = set({ "to", "2", "want", "need", "going", "the", "for" })
 local CORRECT = set({ "instead", "actually", "sorry", "nvm", "rather", "change", "changed", "wait", "meant" })
 local NO_GUESS = set({ "under", "storm", "silver", "thunder" })
-local WATER = set({ "water", "waters", "watter", "watters", "wather", "watr", "wtr", "wate", "wter", "warer", "wattr",
+local WATER = set({ "wata", "wotah", "water", "waters", "watter", "watters", "wather", "watr", "wtr", "wate", "wter", "warer", "wattr",
   "watta", "waterr", "wateer", "wtaer", "watre", "woter", "wotah", "agua", "drink", "drinks", "drinkies", "dring", "drnk",
   "mana", "manna", "h2o", "woda", "wody", "wode", "wodka", "wodki", "wodke", "wodyy", "picie", "picia", "pic",
   "napoj", "napoje", "napojow", "popic", "mane" })
@@ -166,6 +166,7 @@ local function tokens(message)
   local text = ns.Russian.Lower(string.lower(ns.Polish.Ascii(message)))
   text = string.gsub(" " .. text .. " ", "%s%+%s", " yes ")
   text = string.gsub(text, "'", "")
+  text = string.gsub(text, "[<:;]+3+", " ")
   text = string.gsub(text, "[%-=]*>+", " to ")
   text = string.gsub(text, "@", " at ")
   text = string.gsub(text, "\226\128[\147\148]", " to ")
@@ -317,7 +318,11 @@ local function readSupply(words)
       if state.lastAt == i - 1 then state.lastAt = i + skip end
     elseif what == "amount" then
       state.counted = true
-      if state.lastAt == i - 1 and not startsKind(words, i + 1 + skip) then
+      -- "2 water stack": the word adds no amount of its own.
+      local bare = state.lastAt == i - 1 and STACK_WORD[words[i]]
+      if bare then
+        state.lastAt = i
+      elseif state.lastAt == i - 1 and not startsKind(words, i + 1 + skip) then
         supply[state.lastKind] = value
       else
         state.pending = value
@@ -414,7 +419,8 @@ function Parser.Parse(message)
       if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] then key = WEAK[word] end
     elseif not key and NEAR[word] then
       local before, after = words[i - 1], words[i + 1]
-      if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] or PORTAL[after] then key = NEAR[word] end
+      if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] or PORTAL[after]
+        or i == 1 and result.supply then key = NEAR[word] end
     end
     local town = townAt(words, i)
     if town then

@@ -67,6 +67,7 @@ local function resolve(customer, parsed, wanted)
 end
 
 local function confirm(customer, before)
+  if ns.Counter.IsGrouped(customer.key) and not Customers:HasPaid(customer) and ns.Counter.Quote(customer) then return end
   if not Customers:HasPaid(customer) then
     if not ns.Messages:Together(customer) then reply(customer, "confirm", 1) end
   elseif before == nil and customer.paid > 0 and (ns.Messages:IsOn("thanks") or ns.Portals:IsOpen(customer.dest)) then
@@ -101,7 +102,9 @@ function Chat.Welcome(customer, outcome)
     return
   end
   local template = greeting(customer, Customers:Held(customer))
-  if customer.dest then
+  if customer.dest and (template == "quote") and ns.Counter.Quote(customer) then
+    -- Told once it is known whether they can be invited.
+  elseif customer.dest then
     reply(customer, template, 30)
   elseif outcome == "none" then
     customer.asked = true
@@ -146,6 +149,7 @@ local function addOrder(msg, parsed, template)
   -- WalkUp already read this whisper into the order ("2 more water").
   local order = msg.ordered and ns.Supplies:Find(msg.key)
     or ns.Supplies:Add(msg.sender, "whisper", msg.class, parsed.supply)
+  if order and not msg.ordered and Customers:Find(msg.key) and ns.WalkUp then ns.WalkUp.Note(order, msg.text) end
   local customer = Customers:Find(msg.key)
   if msg.ordered and order then
     -- Answered there already; only a new city can still change the sum.
@@ -204,6 +208,10 @@ function Chat.RememberBusy(customer)
   busyMemory[customer.key] = { dest = customer.dest, at = GetTime() }
 end
 
+function Chat.ForgetBusy(key)
+  busyMemory[key] = nil
+end
+
 local function cameBack(key)
   local seen = busyMemory[key]
   if not seen then return nil end
@@ -226,6 +234,7 @@ local function portalWhisper(customer, parsed, msg)
   if back and back.dest and #wanted == 0 then customer.dest = back.dest end
   if pickup then ns.Pickup:Mark(customer, place, origin) end
   customer.replied = true
+  if fresh then customer.party = Chat.PartySize(msg.text) end
   local before = customer.dest
   local outcome
   if Chat.FromElsewhere(parsed) then
@@ -236,12 +245,17 @@ local function portalWhisper(customer, parsed, msg)
     outcome = resolve(customer, parsed, wanted)
     log("whisper", msg.sender, msg.text, Chat.OutcomeText(outcome, customer))
   end
+  -- Both in one message: the goods first, so one whisper has the whole sum.
+  local both = parsed.supply and outcome ~= "refused" and customer.dest and ns.Supplies:On() and ns.Counter.Plain(msg.key)
+  if both then addOrder(msg, parsed) end
   if outcome == "refused" then
     if fresh then Customers:Drop(customer) end
   else
     followUp(customer, outcome, before)
   end
-  if parsed.supply then
+  if both then
+    ns.Messages:Together(customer)
+  elseif parsed.supply then
     addOrder(msg, parsed, outcome == "refused" and "supplyQuote" or "supplyAdded")
   elseif outcome == "set" then
     ns.Messages:Together(customer)
@@ -287,7 +301,15 @@ local function groupAsk(customer, msg)
   local party = Chat.PartySize(msg.text)
   if not party or party == customer.party then return end
   customer.party = party
-  reply(customer, "groupDeal", 5)
+  if ns.Counter.Plain(customer.key) and customer.dest and not ns.Group:Has(customer.key) then
+    ns.Counter.Quote(customer)
+  elseif ns.Counter.Plain(customer.key) then
+    ns.Counter.Say(customer.name, "partyPrice", { count = tostring(party),
+      sum = ns.Money.Text(Customers:Price(customer) * party) })
+    customer.toldParty = party
+  else
+    reply(customer, "groupDeal", 5)
+  end
   log("whisper", msg.sender, msg.text, string.format(L["group of %d, deal %s"], party,
     ns.Money.Text(Customers:Deal(customer))))
   ns.Notify(string.format(L["%s is a group of %d. All: %s, one pays for everyone: %s."], customer.name, party,
@@ -300,10 +322,13 @@ local function wantsItFree(msg)
   if Customers:Find(msg.key) or ns.Supplies:Find(msg.key) or msg.class == "MAGE" then return false end
   local parsed = Parser.Parse(msg.text)
   if not (parsed.portal or parsed.dest or parsed.supply) or ns.Leads.IgnoredBy(msg.text) then return false end
-  return ns.Leads.TellNotFree(parsed, msg, "whisper")
+  local told = ns.Leads.TellNotFree(parsed, msg, "whisper")
+  if told then ns.Counter.ToldPrice(msg.key, parsed.supply) end
+  return told
 end
 
 function Chat:OnWhisper(msg)
+  if ns.Counter:Listen(msg) then return end
   if not msg.guild and ns.Rivals:Heard(msg, "whisper") then return end
   if ns.Help:Answer(msg) then return end
   if wantsItFree(msg) then return end
@@ -334,7 +359,8 @@ function Chat:OnWhisper(msg)
     groupAsk(customer, msg)
     -- Paid, or was in another group, and not with you yet: whatever they
     -- write ("inv", "try again", "I paid"), they get your invite again.
-    if not ns.Group:Has(customer.key) and (Customers:HasPaid(customer) or customer.status == "busy") then
+    if not ns.Group:Has(customer.key) and (Customers:HasPaid(customer)
+      or customer.status == "busy" and not ns.Counter.IsGrouped(customer.key)) then
       if ns.Group:Invite(customer, true) then log("whisper", msg.sender, msg.text, L["invited again"]) end
     end
   end
@@ -376,6 +402,7 @@ function Chat:OnCustomerChat(customer, msg, where)
 end
 
 function Chat:OnGroup(msg)
+  if ns.Counter:Listen(msg) then return end
   if Customers:Find(msg.key) and ns.Rivals:Heard(msg, "group") then return end
   if ns.Help:Answer(msg) then return end
   if ns.WalkUp and ns.WalkUp:OnGroupChat(msg) then return end
@@ -388,6 +415,7 @@ end
 local function answerInvite(sender, class)
   if not ns.Session:IsOpen() or not ns.Portals:Any() then return end
   local key = ns.Key(sender)
+  if ns.Rescue:OnBreak() and not Customers:Find(key) and not ns.Supplies:Find(key) then return ns.Rescue.Away(sender) end
   if ns.Rivals.Muted(key) or (ns.Rivals.Is(key, class) and not Customers:Find(key)) then
     log("invite", sender, "", ns.Sellers.Has(key) and string.format(L["ignored: %s"], L["seller ad"])
       or L["ignored: sender is a mage"])
@@ -485,6 +513,7 @@ function Chat:CHAT_MSG_SYSTEM(_, message)
   end
   local busy = BUSY and string.match(message, BUSY)
   if busy and ns.Supplies:Find(ns.Key(busy)) and not Customers:Find(ns.Key(busy)) then
+    if ns.Counter.Plain(ns.Key(busy)) then return ns.Counter.Busy(ns.Supplies:Find(ns.Key(busy)).name) end
     ns.Help.TellOwnParty(ns.Supplies:Find(ns.Key(busy)).name, false)
     return
   end
@@ -539,6 +568,7 @@ function Chat.JoinRequest(sender)
   requestedAt[key] = now
   if ns.Group:IsBlocked(key) then return ns.Group:TellBlocked(sender, key) end
   if ns.Group:Has(key) then return end
+  if ns.Rescue:OnBreak() and not Customers:Find(key) and not ns.Supplies:Find(key) then return ns.Rescue.Away(sender) end
   if suggestedBy[key] and ns.Help.Suggested(sender, suggestedBy[key]) then return end
   local customer = Customers:Find(key)
   if customer and (Customers:HasPaid(customer) or customer.dest or customer.status ~= "lead" or not customer.fromInvite) then

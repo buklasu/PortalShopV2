@@ -104,6 +104,7 @@ local COMMANDS = {
   end,
   open = function() ns.Session:SetOpen(true) end,
   close = function() ns.Session:SetOpen(false) end,
+  pause = function() ns.Rescue:Toggle() end,
   price = setPrice,
   key = setKey,
   block = block,

@@ -41,7 +41,7 @@ local WHISPERS = {
   thanksTip = { L["Got it, and thanks for the {tip} tip! {city} is next."] },
   tipNote = { L["Thanks for the {tip} tip!"] },
   busy = { L["You're in a group. Leave it and I'll invite you again."] },
-  busyAsk = { L["You're in a group. Leave it and whisper me, I'll invite you right away."] },
+  busyAsk = { L["You're in another group. Leave it and I'll invite you."] },
   thanks = {
     L["Thanks! Your portal to {city} opens in a moment."],
     L["Thanks! {city} is coming right up."],
@@ -100,7 +100,7 @@ local WHISPERS = {
   blocked = { L["Sorry, TaxiPortal can no longer offer you its services. Take care!"] },
   waterPortal = { L["No worries this time! Just so you know for next time: food and water are separate from the portal. The portal is {fullPrice}."] },
   notFree = { L["Hi! Just so you know, it's not free: a portal is {price}."] },
-  notFreeSupply = { L["Hi! Just so you know, it's not free: food and water are {supplyPrice} per stack of 20."] },
+  notFreeSupply = { L["Sorry, it's not free, {supplyPrice} per stack of 20. Want some?"] },
   dealOnce = { L["Ok, this time it's fine. Next time it's {fullPrice} - sorry, that's just how it works here."] },
   supplyThanks = { L["Thanks, enjoy!"] },
   wuFree = { L["Hi, thank you! Would you like water, food or a mix? Just tell me how many stacks of each."] },
@@ -134,10 +134,88 @@ local WHISPERS = {
   gotStacks = { L["Got it, {stacks}. Water, food or a mix?"] },
   orderShort = { L["{goods} is {total}. Please add {missing}."] },
   tradeMore = { L["You put in {amount}, enough for {stacks} more. Want it? Say water or food."] },
+  groupedGoods = { L["{short}, {goodsPrice}. You're in another group, so come to me and trade me: {pin} Don't see me? Different layer: leave your group and I'll invite you."] },
+  groupedAny = { L["You're in another group. Leave it and I'll invite you, or just come to me and trade me: {pin}"] },
+  stillGrouped = { L["You're still in another group. Leave it and I'll invite you, or just come to me and trade me: {pin}"] },
+  stillGroupedPortal = { L["You're still in another group. Leave it and I'll invite you."] },
+  sureGoods = { L["{lead} {goods}, that's {goodsPrice}.{tail}"] },
+  sureAgain = { L["{lead} {goods}, {goodsPrice}.{tail}"] },
+  firstPart = { L["Let's do {short} first, that's {goodsPrice}, then the rest in a second trade."] },
+  checkGoods = { L["{goods}, that's {goodsPrice}. Right?"] },
+  offerGoods = { L["Hi! {kinds} {bePrice} {stackPrice} per stack of 20, so {amount} {be} {total}. Want it?"] },
+  offerOne = { L["Hi! {kinds} is {stackPrice} per stack of 20. Want one?"] },
+  askGoodsBoth = { L["{hello}Water and food are {stackPrice} per stack of 20. How many of each?"] },
+  askEach = { L["How many water and how many food?"] },
+  askToo = { L["Yes, {kind} is {stackPrice} per stack too. How many do you want?"] },
+  askOffer = { L["Hi! {kind} is {stackPrice} per stack of 20. How many do you want?"] },
+  askPrice = { L["{stackPrice} per stack of 20. How many do you want?"] },
+  askFirst = { L["Sure! It's {stackPrice} per stack of 20. How many?"] },
+  aboutGoods = { L["{lead} {item}, level {level}, 20 in a stack. {tail}"] },
+  lowerLevel = { L["Not the level {level} one, but I can make {kind} for your level. Same price."] },
+  noDiscount = { L["Sorry, it's {stackPrice} per stack, no discounts."] },
+  affordLess = { L["Then {amount} for {sum}. Want it?"] },
+  affordOne = { L["No problem, for {gold}: 1 water or 1 food?"] },
+  affordBoth = { L["No problem, for {gold}: {count} water, or {half} water and {rest} food?"] },
+  layerSoon = { L["You're in my group, so the layer changes in a few seconds. I'm in {where}, {spot}: {pin}"] },
+  layerLeave = { L["You're on another layer. Leave your group and I'll invite you, then you'll see me."] },
+  layerStuck = { L["You're on another layer. If you don't leave your group, you won't see me and we can't trade. I can't leave mine, I have customers in it, sorry."] },
+  whereAmI = { L["I'm in {where}, {spot}: {pin}"] },
+  comeToMe = { L["I can't leave my spot, please come to me: {pin} I'm in {where}, {spot}."] },
+  howTrade = { L["Just come to me and trade me: {pin} I'm in {where}, {spot}."] },
+  stuckGoods = { L["No problem, stay in your group. Just come to me and trade me: {pin} I'm {spot}."] },
+  stuckGoodsOnly = { L["No problem. No portal then, but you can still get the {kinds}, {goodsPrice}. Come to me and trade me: {pin}"] },
+  stuckPortal = { L["Then I can't do the portal, sorry. It only works for people in my group."] },
+  joinMineGoods = { L["I can't, I have my own group with customers. No group needed, just come to me and trade me: {pin}"] },
+  joinMinePortal = { L["I can't, I have my own group with customers. Leave yours and I'll invite you."] },
+  noRush = { L["No rush, I'm here."] },
+  tooPricey = { L["Ok, no problem! Come back if you change your mind."] },
+  goodbye = { L["No problem, have a good one!"] },
+  bot = { L["An addon helps me answer, but I'm here. It's a normal WoW addon, it only does what Blizzard lets addons do."] },
+  rude = { L["Sorry you feel that way. Have a good one!"] },
+  noSummon = { L["Sorry, mages can't summon, you need a warlock."] },
+  noPortal = { L["Sorry, there's no portal there. Horde mages in WoW Forever only have 3: Undercity, Thunder Bluff and Orgrimmar."] },
+  groupedPortal = { L["Sure, portal to {city} is {price}. You're in another group. For the portal you need to be in mine, so leave yours and I'll invite you."] },
+  groupedPortalHi = { L["Hi! Portal to {city} is {price}. You're in another group. For the portal you need to be in mine, so leave yours and I'll invite you."] },
+  groupedShort = { L["You're in another group. For the portal you need to be in mine, so leave yours and I'll invite you."] },
+  partyPrice = { L["Sure, {city} is {price} each, so {sum} for {count}. You all need to be in my group, so your friends should whisper me too."] },
+  bothSure = { L["{lead} portal to {city} and {goods}, that's {total}.{tail}"] },
+  bothGrouped = { L["Sure, portal to {city} and {goods}, that's {total}. You're in another group. For the portal you need to be in mine, so leave yours and I'll invite you."] },
+  bothCity = { L["Ok, {city} instead. Still {total} with the {kinds}."] },
+  bothOffer = { L["Hi! Portal to {city} and {goods}, that's {total}. Want it?"] },
+  bothAsk = { L["{lead} to {city} is {price}, {kinds} {be} {stackPrice} per stack of 20. How many stacks do you want?"] },
+  bothAskEach = { L["{lead} to {city} is {price}, {kinds} {be} {stackPrice} per stack of 20. How many of each?"] },
+  goodsBeforePortal = { L["Sure, {goods}, {goodsPrice}. Trade me before you take the portal."] },
+  justPortal = { L["Ok, just the portal, {price}."] },
+  tradeMe = { L["Trade me {owed} and I'll open {city} for you."] },
+  clickIt = { L["Your portal to {city} is open. Click it before it closes!"] },
+  portalWaits = { L["Your portal to {city} is open, just click it."] },
+  youAreNext = { L["Just a moment, you're next."] },
+  oneBefore = { L["Just a moment, 1 person is before you."] },
+  someBefore = { L["Just a moment, {count} people are before you."] },
+  onlyPortal = { L["{amount} is just the portal. Want the {kinds} too? Add {missing}."] },
+  shortBoth = { L["You put in {amount}, together it's {owed}. Add {missing} more please."] },
+  shortPortal = { L["You put in {amount}, the portal is {owed}. Add {missing} more please."] },
+  shortGoods = { L["You put in {amount}, it's {owed}. Add {missing} more please."] },
+  thanksGoods = { L["Thanks! Enjoy your {named}."] },
+  thanksGoodsTip = { L["Thanks! Enjoy your {named}. Thanks for the {tip} tip!"] },
+  thanksGoodsNext = { L["Thanks! Enjoy your {named}. Your portal to {city} is next."] },
+  thanksGoodsOpen = { L["Thanks! Enjoy your {named}. Your portal to {city} is open."] },
+  thanksGoodsWait = { L["Thanks! Enjoy your {named}. Please wait, the open portal goes to {there}. Yours to {city} is next."] },
+  wrongTold = { L["Unfortunately you clicked the wrong portal: {there}, not {city}. Always check the name before you click. I can't bring you back, I have too many customers waiting here, sorry."] },
+  wrongUnseen = { L["Unfortunately you clicked the wrong portal. Always check the name before you click. I can't bring you back, I have too many customers waiting here, sorry."] },
+  wrongNoCome = { L["Sorry, I can't, other customers are waiting here."] },
+  wrongNoRefund = { L["Sorry, no refunds. Your portal was open, you clicked the other one."] },
+  wrongAgain = { L["Ok, {city} again, free this time."] },
+  myMistake = { L["Sorry, my mistake! I can mail your {paid} back, or come and get you once I finish with the customers here. What do you prefer?"] },
+  myMail = { L["Ok, I'll mail you {paid}. Sorry again!"] },
+  myCome = { L["Ok, stay in {there}. I'll finish with the customers here first, then I come to you."] },
+  myHere = { L["I'm in {there} now. Join my group and I'll open {city} for you: {pin}"] },
+  myHereIn = { L["I'm in {there} now, I'll open {city} for you: {pin}"] },
+  onBreak = { L["I'm on a short break, back in a few minutes."] },
   stillLooking = { L["Still need a portal to {city}? It's {price}. Whisper me and I'll invite you."] },
   ownParty = { L["Sorry, I can't join your group, I have my own party with customers. No group needed: come to me and open a trade. I'm in {where}, {spot}."] },
-  ownPartyPortal = { L["Sorry, I can't join your group, I have my own party with customers. Leave your group and whisper me, I'll invite you. I'm in {where}, {spot}."] },
-  ownPartyCity = { L["{city} is {price} each. I can't join your group, I have my own party with customers. Leave your group and whisper me, I'll invite you. I'm in {where}, {spot}."] },
+  ownPartyPortal = { L["Sorry, I can't join your group, I have my own party with customers. Leave your group and I'll invite you. I'm in {where}, {spot}."] },
+  ownPartyCity = { L["{city} is {price} each. I can't join your group, I have my own party with customers. Leave your group and I'll invite you. I'm in {where}, {spot}."] },
   noLeader = { L["Sorry, I can't give you leader. Invite your friend from the group and I'll accept, or he can whisper me: inv"] },
   withWho = { L["Are you with {there}?"] },
   payAll = { L["Ok, {partyTotal} for {party} of you. Trade me, and your friend can whisper me: inv"] },
@@ -154,7 +232,7 @@ local WHISPERS = {
   wrongPortalMaybe = {
     L["Sorry! I can't come for you, many people are waiting. Please check the portal name next time."],
   },
-  waitPortal = { L["Thanks! Please wait: the open portal goes to {there}. Yours to {city} is next."] },
+  waitPortal = { L["Thanks! Please wait, the open portal goes to {there}. Yours to {city} is next."] },
   dealNo = { L["Sorry, it's {price}. If that's too much, maybe another mage is cheaper."] },
   noGoldYet = { L["It's {missing}. Please put the gold in the trade."] },
   openTwo = { L["Thanks! {city} is open. Check the name first: {there} is open too!"] },
@@ -228,6 +306,7 @@ local NEW_SPARE = {
   "helloWater", "helloFood", "helloBoth", "askMoreAny", "askMore", "askKindTotal", "askWhat", "askSplit", "askBoth",
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
+  "groupedGoods", "groupedAny", "stillGrouped", "stillGroupedPortal", "sureGoods", "sureAgain", "firstPart", "checkGoods", "offerGoods", "offerOne", "askGoodsBoth", "askEach", "askToo", "askOffer", "askPrice", "askFirst", "aboutGoods", "lowerLevel", "noDiscount", "affordLess", "affordOne", "affordBoth", "layerSoon", "layerLeave", "layerStuck", "whereAmI", "comeToMe", "howTrade", "stuckGoods", "stuckGoodsOnly", "stuckPortal", "joinMineGoods", "joinMinePortal", "noRush", "tooPricey", "goodbye", "bot", "rude", "noSummon", "noPortal", "groupedPortal", "groupedPortalHi", "groupedShort", "partyPrice", "bothSure", "bothGrouped", "bothCity", "bothOffer", "bothAsk", "bothAskEach", "goodsBeforePortal", "justPortal", "tradeMe", "clickIt", "portalWaits", "youAreNext", "oneBefore", "someBefore", "onlyPortal", "shortBoth", "shortPortal", "shortGoods", "thanksGoods", "thanksGoodsTip", "thanksGoodsNext", "thanksGoodsOpen", "thanksGoodsWait", "wrongTold", "wrongUnseen", "wrongNoCome", "wrongNoRefund", "wrongAgain", "myMistake", "myMail", "myCome", "myHere", "myHereIn", "onBreak",
   "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
@@ -434,6 +513,36 @@ function Messages:Line(key, filled, target)
   return ns.Templates.ChatLine(line, filled or {})
 end
 
+-- One line filled as far as the values go: {pin} and the like stay for later. Not cut.
+function Messages:Raw(key, filled)
+  if not self:IsOn(key) then return nil end
+  local line = ns.Templates.Pick(self:Text(key) or "")
+  if not line or ns.Templates.IsBlank(line) then return nil end
+  return ns.Templates.Fill(line, filled or {})
+end
+
+-- "2 stacks of Crystal Water (level 55) and a stack of Sweet Roll (level 45)", from
+-- pieces of each kind and the items they really got.
+function Messages:NamedGoods(got)
+  local parts = {}
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    local pieces = got[kind] or 0
+    if pieces > 0 then
+      local entry = ns.Conjured.ByItem(got.items and got.items[kind])
+      local full, rest = math.floor(pieces / ns.Conjured.STACK), pieces % ns.Conjured.STACK
+      local name = entry and string.format(L["%s (level %d)"], ns.Stock.Short(entry), entry.level) or L[kind]
+      if rest > 0 then
+        parts[#parts + 1] = string.format("%d %s", pieces, name)
+      elseif full == 1 then
+        parts[#parts + 1] = string.format(#parts == 0 and L["stack of %s"] or L["a stack of %s"], name)
+      else
+        parts[#parts + 1] = string.format(L["%d stacks of %s"], full, name)
+      end
+    end
+  end
+  return table.concat(parts, L[" and "])
+end
+
 function Messages:Heard(key, text)
   if ns.Russian.Has(text) then russianKeys[key] = true end
 end
@@ -561,6 +670,7 @@ end
 -- Told again only when it changes. True when they know the sum; false when
 -- there is nothing to add up, and the usual whisper goes out instead.
 function Messages:Together(customer)
+  if ns.Counter.Plain(customer.key) then return ns.Counter.Both(customer) end
   if ns.TipsOnly() or ns.Free.Is(customer.key) or not self:IsOn("together") then return false end
   if ns.Customers:Find(customer.key) ~= customer or not ns.PortalByKey(customer.dest) then return false end
   if (customer.party or 1) > 1 or customer.status == "payfirst" or ns.Customers:HasPaid(customer) then return false end

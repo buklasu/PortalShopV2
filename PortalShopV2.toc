@@ -108,6 +108,8 @@ Features\FriendSupply.lua
 Features\Conjure.lua
 Features\Mana.lua
 Features\Help.lua
+Features\Counter.lua
+Features\Rescue.lua
 Features\Ads.lua
 Features\Demo.lua
 Features\Trace.lua

@@ -37,7 +37,7 @@ local function settlePayment(customer, wasPaid)
   end
 end
 
-local function credit(name, amount)
+local function credit(name, amount, quiet)
   if not name or amount <= 0 then return end
   local key = ns.Key(name)
   local customer = Customers:Find(key)
@@ -55,10 +55,11 @@ local function credit(name, amount)
     customer.agreedPrice = customer.paid
     ns.Log.Add("trade", customer.name, "", string.format(L["you accepted %s, that is their price"],
       ns.Money.Text(customer.paid)))
-    ns.Messages:Reply(customer, "dealOnce", 300)
+    if not quiet then ns.Messages:Reply(customer, "dealOnce", 300) end
   end
   ns.Log.Add("trade", customer.name, "", string.format(L["paid %s"], ns.Money.Text(amount)))
   ns.Session:Earn(amount)
+  ns.Counter.PaidFor(customer)
   settlePayment(customer, wasPaid)
   ns.Group:UpdateRoster()
   local paid = Customers:HasPaid(customer)
@@ -107,9 +108,17 @@ function Trade:CheckShort()
   local trade = current
   if not trade or trade.closed or not trade.name or ns.TipsOnly() then return end
   local customer = Customers:Find(ns.Key(trade.name))
-  if not customer or Customers:HasPaid(customer) then return end
+  if not customer or Customers:HasPaid(customer) and not ns.Supplies:Find(customer.key) then return end
   local offered = ns.TradeMoney() or trade.offered or 0
   if offered <= 0 or offered == trade.warnedAt then return end
+  if ns.Counter.Plain(customer.key) then
+    local short, _, owed = self:Underpaid()
+    if not short then return end
+    trade.warnedAt = offered
+    ns.Counter.TellShort(trade.name, offered, owed)
+    self:Nag()
+    return
+  end
   local goods = Trade.Items(trade.goods) > 0 and Trade.Value(trade.goods, customer.key) or 0
   local price = Customers:Price(customer) + goods
   if customer.paid + offered >= price then return end
@@ -117,6 +126,26 @@ function Trade:CheckShort()
   local view = setmetatable({ paid = customer.paid + offered, needed = goods > 0 and price or nil },
     { __index = customer })
   ns.Messages:Reply(view, goods > 0 and "shortTogether" or "shortTrade", 2)
+end
+
+-- Still too little and nothing changes: said again, a few times.
+local NAG_EVERY, NAG_MOST = 15, 3
+local nagTimer
+
+function Trade:Nag()
+  if nagTimer then self:CancelTimer(nagTimer) end
+  local trade = current
+  if not trade then return end
+  trade.nags = (trade.nags or 0) + 1
+  if trade.nags >= NAG_MOST then return end
+  nagTimer = self:ScheduleTimer(function()
+    nagTimer = nil
+    if trade ~= current or trade.closed or trade.done or not ns.Counter.Plain(ns.Key(trade.name)) then return end
+    local short, offered, owed = self:Underpaid()
+    if not short or offered <= 0 then return end
+    ns.Counter.TellShort(trade.name, offered, owed)
+    self:Nag()
+  end, NAG_EVERY)
 end
 
 function Trade:MoneyChanged()
@@ -198,21 +227,63 @@ local function saysTradeComplete(...)
   return false
 end
 
+local function tellDeal(name, total)
+  local text = ns.Messages:Line("dealOnce", { fullPrice = ns.Money.Text(total) }, ns.Key(name))
+  if text then ns.Messages:Whisper(name, text) end
+end
+
+-- Food or water with a portal customer, in English at the full price: the goods
+-- and the portal are one sum, and so is what they hear.
+local function settleBoth(trade, customer, amount, value)
+  local name, goods = trade.name, trade.goods
+  local owed = customer.dest and math.max(0, Customers:Owed(customer)) or 0
+  local accept = ns.db.profile.acceptIsDeal ~= false
+  if amount > 0 and amount < owed + value and amount ~= value and accept then
+    -- Your Accept made it the price: the portal first, the rest for the goods.
+    local forPortal = math.min(amount, owed)
+    ns.Supplies:Sold(name, goods, amount - forPortal, amount - forPortal, true)
+    ns.Counter.Bought(customer.key)
+    customer.saidThanks = nil
+    credit(name, forPortal, true)
+    if forPortal < 1 and not Customers:HasPaid(customer) then customer.agreedPrice = customer.paid end
+    tellDeal(name, owed + value)
+    return
+  end
+  local forGoods = math.min(math.max(0, amount), value)
+  local rest = amount - forGoods
+  -- Goods only, a little more than the price: a tip, no portal bought.
+  if not customer.dest and rest < ns.db.profile.price then forGoods, rest = amount, 0 end
+  ns.Supplies:Sold(name, goods, forGoods, math.min(forGoods, value), true)
+  if amount <= 0 then return end
+  local willPay = customer.dest and customer.paid + rest >= Customers:Price(customer)
+  local tip = math.max(0, forGoods - value)
+  if willPay then tip = tip + math.max(0, rest - owed) end
+  local view = willPay and setmetatable({ paid = customer.paid + rest }, { __index = customer }) or nil
+  if ns.Counter.Thanks(name, goods, tip, view) then
+    customer.saidThanks = true
+    if tip > 0 then customer.tipThanked = true end
+  end
+  credit(name, rest)
+  customer.saidThanks = nil
+end
+
 local function settle(trade, amount)
   if not ns.Test.AllowsName(trade.name) then return end
   if trade.name and amount > 0 and ns.Group:Redeem(trade.name, amount) then return end
   local goods = trade.goods
   if trade.name and ns.Supplies:On() and Trade.Items(goods) > 0 then
-    local value = Trade.Value(goods, ns.Key(trade.name))
-    local customer = Customers:Find(ns.Key(trade.name))
+    local key = ns.Key(trade.name)
+    local value = Trade.Value(goods, key)
+    local customer = Customers:Find(key)
+    if customer and ns.Counter.Plain(key) then return settleBoth(trade, customer, amount, value) end
     local forGoods = customer and math.max(0, math.min(amount, value)) or math.max(0, amount)
     -- Food or water alone for less: your Accept made that the price.
-    if not customer and amount > 0 and amount < value and ns.db.profile.acceptIsDeal ~= false then
-      local text = ns.Messages:Line("dealOnce", { fullPrice = ns.Money.Text(value) }, ns.Key(trade.name))
-      if text then ns.Messages:Whisper(trade.name, text) end
+    local dealt = not customer and amount > 0 and amount < value and ns.db.profile.acceptIsDeal ~= false
+    if dealt then
+      tellDeal(trade.name, value)
       value = amount
     end
-    ns.Supplies:Sold(trade.name, goods, forGoods, value, customer ~= nil)
+    ns.Supplies:Sold(trade.name, goods, forGoods, value, customer ~= nil, dealt)
     amount = amount - forGoods
     if customer and amount <= 0 and not Customers:HasPaid(customer) then ns.Messages:Reply(customer, "short", 5) end
   end
@@ -247,6 +318,13 @@ end
 
 function owedFor(trade, customer)
   local value = Trade.Value(trade.goods, trade.name and ns.Key(trade.name))
+  if trade.name and ns.Counter.Plain(ns.Key(trade.name)) then
+    -- The whole order, also what is still on its way into the trade.
+    local wanted = ns.Supplies:Find(ns.Key(trade.name))
+    if wanted then value = ns.Supplies:Stacks(wanted) == 0 and 0 or math.max(value, ns.Supplies:Value(wanted)) end
+    if customer and not customer.dest and value > 0 then return value end
+    if customer then return math.max(0, ns.Customers:Owed(customer)) + value end
+  end
   if customer then return ns.Customers:Owed(customer) + value end
   if value > 0 then return value end
   local order = ns.Supplies:Find(ns.Key(trade.name))

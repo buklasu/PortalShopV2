@@ -143,6 +143,8 @@ local function goodsText(water, food, extra)
   return w or f or ""
 end
 
+WalkUp.Goods = goodsText
+
 local HALF = ns.Conjured.STACK / 2
 
 -- Whole stacks and a half their gold buys, at most a full trade.
@@ -258,10 +260,17 @@ function WalkUp:Ask()
   whisper(phrase("wuAsk", { stackPrice = money(price) }))
 end
 
+local STACKS = { stack = true, stacks = true, stax = true, stak = true, staks = true, stacki = true, stackow = true }
+local LEVELS = { [15] = true, [25] = true, [35] = true, [45] = true, [55] = true }
+local MOST = 40
+
 local LEVEL_WORD = { lvl = true, lv = true, level = true, lev = true, l = true }
 
-local function count(word)
+local function count(word, after)
   if not word or word == "" then return nil end
+  -- "10 stacks" are ten, "40 water" is two.
+  local many = tonumber(string.match(word, "^(%d+)$") or "")
+  if many and after and STACKS[after] and many >= 1 and many <= MOST then return many end
   local value = tonumber(word) or tonumber(string.match(word, "^x(%d+)$") or string.match(word, "^(%d+)x$"))
   if not value then return WORD_NUMBERS[word] end
   if value <= ns.TRADE_SLOTS then return value end
@@ -279,6 +288,11 @@ local function read(text)
   if ns.Parser.WantsEnchant(text) then return nil end
   local words = {}
   local plain = ns.Parser.WithoutTimes(string.lower(ns.Polish.Ascii(text)))
+  -- Money and hearts are no amounts: "ill pay 1g for 2 water", "<3".
+  plain = string.gsub(plain, "[<:;]+3+", " ")
+  plain = string.gsub(plain, "%f[%w]%d+%s*[gs]%f[%A]", " ")
+  plain = string.gsub(plain, "%f[%w]%d+%s*silver", " ")
+  plain = string.gsub(plain, "%f[%w]%d+%s*gold", " ")
   for word in string.gmatch(plain, "[%w]+") do words[#words + 1] = word end
   local said = { kinds = 0 }
   -- "2 water 1 food" puts the number first, "water 2 food 1" after: the first
@@ -295,7 +309,7 @@ local function read(text)
   while i <= #words do
     local word = words[i]
     -- "no, only water" wants water: the "no" belongs to something else.
-    if ONLY[word] and words[i - 1] ~= "not" then negateAt = nil end
+    if ONLY[word] and words[i - 1] ~= "not" then negateAt, said.only = nil, true end
     local kind = kindOf(word)
     if kind and negateAt and i - negateAt <= 2 then
       said[kind .. "No"], negateAt = true, nil
@@ -311,13 +325,18 @@ local function read(text)
       said.kinds, pending = said.kinds + 1, nil
     elseif LEVEL_WORD[word] then
       i = i + 1
-    elseif string.match(word, "^%d+lv?l?$") or string.match(word, "^lv?l?%d+$") then
+    elseif string.match(word, "^%d+lv?l?$") or string.match(word, "^lv?l?%d+$")
+      or LEVELS[tonumber(word) or 0] and not STACKS[words[i + 1] or ""] and (kindOf(words[i + 1] or "")
+        or kindOf(words[i - 1] or "") or kindOf(words[i + 2] or "")) then
       pending = nil
+    elseif word == "full" or word == "fill" then
+      local after = words[i + 1] or ""
+      if not STACKS[after] and after ~= "bag" and after ~= "bags" then said.full = true end
     elseif word == "a" or word == "an" then
       pending = pending or 1
-    elseif count(word) then
+    elseif count(word, words[i + 1]) then
       if pending then said.loose = pending end
-      pending = count(word)
+      pending = count(word, words[i + 1])
     elseif word == "each" then
       said.each = true
     elseif BOTH[word] then
@@ -334,12 +353,15 @@ local function read(text)
     i = i + 1
   end
   said.number = pending or said.loose
+  if said.kinds == 0 and pending and said.loose then said.pair = { said.loose, pending } end
   if said.kinds == 0 and not said.number and not said.both and not said.yes and not said.no and not said.generic
-    and not said.more then
+    and not said.more and not said.full then
     return nil
   end
   return said
 end
+
+WalkUp.Read = read
 
 -- Did they say how much? "water" no, "2 water", "60 water", "x3" yes.
 function WalkUp.Counted(text)
@@ -458,14 +480,18 @@ local function counts(order)
 end
 
 local function store(order, water, food)
+  local wantWater, wantFood = water, food
   while water + food > ns.TRADE_SLOTS do
     if food > water then food = food - 1 else water = water - 1 end
   end
   order.water, order.food, order.extra = nil, nil, nil
+  -- More than one trade holds: the rest comes in a second one.
+  order.later = (wantWater > water or wantFood > food) and { water = wantWater - water, food = wantFood - food } or nil
   ns.Supplies:Add(order.name, "whisper", order.class,
     { water = water > 0 and water or nil, food = food > 0 and food or nil })
   ns.Changed()
 end
+WalkUp.Store = store
 
 -- What they said, put into the order. Returns false when it told nothing new.
 local function apply(order, said)
@@ -473,12 +499,40 @@ local function apply(order, said)
   local water, food = counts(order)
   local now = { water = water, food = food }
   local named = {}
+  if said.pair and water > 0 and food > 0 then
+    -- "2 and 1": in the order they were asked, water first. Asked if right.
+    now.water, now.food = math.min(MOST, said.pair[1]), math.min(MOST, said.pair[2])
+    sure.water, sure.food, order.check, order.askKind = true, true, true, nil
+    store(order, now.water, now.food)
+    return true
+  end
+  if said.full then
+    local both = said.both or said.waterAny and said.foodAny or said.kinds == 0 and water > 0 and food > 0
+    if both then
+      now.water, now.food, sure.water, sure.food = 3, 3, true, true
+    elseif said.foodAny or said.kinds == 0 and food > 0 then
+      now.water, now.food, sure.food = 0, ns.TRADE_SLOTS, true
+    elseif said.waterAny or water > 0 then
+      now.water, now.food, sure.water = ns.TRADE_SLOTS, 0, true
+    else
+      order.total = ns.TRADE_SLOTS
+    end
+    order.askKind = nil
+    store(order, now.water, now.food)
+    return true
+  end
+  if said.both and said.number and said.kinds == 0 then
+    now.water, now.food = math.ceil(said.number / 2), math.floor(said.number / 2)
+    sure.water, sure.food, order.askKind = true, now.food > 0 or nil, nil
+    store(order, now.water, now.food)
+    return true
+  end
   for _, kind in ipairs(ns.Conjured.KINDS) do
     if said[kind .. "No"] then
       now[kind], sure[kind], named[kind] = 0, nil, true
     elseif said[kind] then
-      local amount = said.more and now[kind] + said[kind] or said[kind]
-      now[kind], sure[kind], named[kind] = math.min(ns.TRADE_SLOTS, amount), true, true
+      local amount = said.more and sure[kind] and now[kind] + said[kind] or said[kind]
+      now[kind], sure[kind], named[kind] = math.min(MOST, amount), true, true
     elseif said[kind .. "Any"] then
       named[kind] = true
       if said.more and now[kind] > 0 and not said.number then order.askMore = kind end
@@ -488,6 +542,10 @@ local function apply(order, said)
         order.total = nil
       end
     end
+  end
+  if said.only and ns.Counter.Plain(order.key) then
+    if (said.water or said.waterAny) and not (said.food or said.foodAny) then now.food, sure.food, named.food = 0, nil, true end
+    if (said.food or said.foodAny) and not (said.water or said.waterAny) then now.water, sure.water, named.water = 0, nil, true end
   end
   local other = order.askedOther
   if other and not named[other] then
@@ -503,21 +561,21 @@ local function apply(order, said)
     local active = now.water > 0 and now.food == 0 and "water" or now.food > 0 and now.water == 0 and "food" or nil
     order.askMore = active or "any"
   end
-  if said.number and said.kinds == 0 and order.askKind and not said.more then
+  if said.number and said.kinds == 0 and order.askKind and order.askKind ~= "both" and not said.each and not said.more then
     local kind = order.askKind
-    now[kind], sure[kind] = math.min(ns.TRADE_SLOTS, said.number), true
+    now[kind], sure[kind] = math.min(MOST, said.number), true
     order.askKind, said.number = nil, nil
   end
   if said.number and (said.more or order.askMore) and said.kinds == 0 then
-    local amount = math.min(ns.TRADE_SLOTS, said.number)
+    local amount = math.min(MOST, said.number)
     local kind = order.askMore ~= "any" and order.askMore
       or (now.food > 0 and now.water == 0 and "food") or "water"
-    now[kind], sure[kind] = now[kind] + amount, true
+    now[kind], sure[kind] = (sure[kind] and now[kind] or 0) + amount, true
     order.askMore = nil
     said.number = nil
   end
   if said.number then
-    local amount = math.min(ns.TRADE_SLOTS, said.number)
+    local amount = math.min(MOST, said.number)
     local open, active = {}, {}
     for _, kind in ipairs(ns.Conjured.KINDS) do
       if now[kind] > 0 and not (said[kind] or said[kind .. "No"]) then
@@ -579,7 +637,8 @@ local function say(order, text)
   if text then ns.Messages:Whisper(order.name, ns.Templates.ChatLine(text, {})) end
 end
 
-local function answer(order, offer)
+local function answer(order, offer, text)
+  if ns.Counter.Plain(order.key) then return ns.Counter.Reply(order, { offer = offer, text = text }) end
   speaking = order.key
   local ask = question(order)
   local first = not order.talked
@@ -588,6 +647,10 @@ local function answer(order, offer)
     local greet = first and hello(order)
     say(order, greet and (greet .. " " .. ask) or ask)
     return
+  end
+  if not offer then
+    order.agreed = true
+    ns.Supplies:Invite(order)
   end
   local customer = ns.Customers:Find(order.key)
   if customer and ns.Messages:Together(customer) then return end
@@ -599,25 +662,45 @@ end
 
 -- First contact: their own words decide what is still to ask. offer is for
 -- someone found in public chat, who did not whisper you.
-function WalkUp.Talk(order, text, offer)
-  if not order then return end
+-- Their first words, put into the order: which counts they gave themselves.
+function WalkUp.Note(order, text)
   order.sure = order.sure or {}
   local said = read(text or "")
-  if said then
+  if not said then return end
+  -- Nothing to add to yet: "1 more" is one.
+  said.more = nil
+  if ns.Counter.Plain(order.key) and (said.full or said.both and said.number or said.kinds > 0) then
     local water, food = counts(order)
-    for _, kind in ipairs(ns.Conjured.KINDS) do
-      if said[kind] then order.sure[kind] = true end
-    end
-    if said.number and not said.water and not said.food then
-      local active = (water > 0 and 1 or 0) + (food > 0 and 1 or 0)
-      if active == 1 then order.sure[water > 0 and "water" or "food"] = true end
-      if active == 0 then order.total = math.min(ns.TRADE_SLOTS, said.number) end
-    end
-    if said.waterNo and water > 0 or said.foodNo and food > 0 then
-      store(order, said.waterNo and 0 or water, said.foodNo and 0 or food)
+    if said.waterAny and water == 0 or said.water then order.water = math.max(1, water) end
+    if said.foodAny and food == 0 or said.food then order.food = math.max(1, food) end
+    if said.full or said.water or said.food or said.waterNo or said.foodNo or said.both and said.number then
+      apply(order, said)
+      return
     end
   end
-  answer(order, offer)
+  local water, food = counts(order)
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    if said[kind] then order.sure[kind] = true end
+  end
+  if said.number and not said.water and not said.food then
+    local active = (water > 0 and 1 or 0) + (food > 0 and 1 or 0)
+    if active == 1 then
+      order.sure[water > 0 and "water" or "food"] = true
+      if ns.Counter.Plain(order.key) then
+        store(order, water > 0 and said.number or 0, food > 0 and said.number or 0)
+      end
+    end
+    if active == 0 then order.total = math.min(ns.TRADE_SLOTS, said.number) end
+  end
+  if said.waterNo and water > 0 or said.foodNo and food > 0 then
+    store(order, said.waterNo and 0 or water, said.foodNo and 0 or food)
+  end
+end
+
+function WalkUp.Talk(order, text, offer)
+  if not order then return end
+  WalkUp.Note(order, text)
+  answer(order, offer, text)
 end
 
 -- A whisper from someone with an order, outside a trade.
@@ -647,7 +730,9 @@ function WalkUp:ChangeOrder(msg)
   local parsed = ns.Parser.Parse(msg.text)
   local portal = customer ~= nil or parsed.dest ~= nil
   -- Talk about a portal only: the portal side answers it.
-  if portal and said.kinds == 0 and not order.askKind then return false end
+  local bare = said.kinds == 0 and said.number and not parsed.dest and not parsed.portal and not ns.Chat.PartySize(msg.text)
+  local open = ns.Counter.Plain(msg.key) and bare and ((order.water or 0) == 0 or (order.food or 0) == 0 or said.each or said.pair)
+  if portal and said.kinds == 0 and not order.askKind and not open then return false end
   if parsed.supply and (parsed.supply.level or parsed.supply.levels) and said.kinds == 0 then return false end
   order.sure = order.sure or {}
   order.class = order.class or msg.class
@@ -656,7 +741,7 @@ function WalkUp:ChangeOrder(msg)
   ns.Log.Add("whisper", msg.sender, msg.text, string.format(L["order changed: %s"], orderLine(order)))
   -- You took over the talk: the order follows it, but you do the answering.
   if handOn(msg.key) then return not portal end
-  answer(order)
+  answer(order, nil, msg.text)
   return not portal
 end
 
@@ -903,6 +988,11 @@ function WalkUp:Recheck()
   local value = ns.Supplies:Value(order)
   local goods = goodsText(order.water or 0, order.food or 0, order.extra)
   if amount < value then
+    if ns.Counter.Plain(state.key) then
+      ns.Counter.TellShort(state.name, amount, value)
+      ns.Trade:Nag()
+      return
+    end
     whisper(phrase("orderShort", { goods = goods, total = money(value), missing = money(value - amount) }))
     return
   end

@@ -41,6 +41,8 @@ end
 
 function Supplies:Invite(order)
   if ns.db.profile.inviteSupply == false or order.demo or ns.Demo:Active() then return false end
+  -- First the price and a yes, then the invite.
+  if not order.agreed then return false end
   if ns.Group:Has(order.key) or order.declined then return false end
   if not ns.Session:IsOpen() then return notInvited(order, L["shop is closed"]) end
   if ns.Help.Grouped(order.key) then return notInvited(order, L["in their own group"]) end
@@ -59,6 +61,13 @@ function Supplies:Invite(order)
   ns.Invite(order.name)
   ns.Log.Add("invite", order.name, "", L["invited for food and water"])
   return true
+end
+
+-- They left the other group: the next invite goes out at once.
+function Supplies.Forget(key)
+  invitedAt[key] = nil
+  local order = byKey[key]
+  if order then order.notInvited, order.tries = nil, 0 end
 end
 
 -- They said no to the invite: no more of them, unless they write again.
@@ -192,6 +201,17 @@ function Supplies:Remove(order)
   ns.Changed()
 end
 
+-- They want none of it after all, maybe with it already in the open trade:
+-- taken out first, then the order goes.
+function Supplies:Empty(order)
+  order.water, order.food, order.extra, order.later = nil, nil, nil, nil
+  ns.Dispense:OrderChanged(order)
+  self:ScheduleTimer(function()
+    if byKey[order.key] == order and self:Stacks(order) == 0 then self:Remove(order) end
+  end, 6)
+  ns.Changed()
+end
+
 function Supplies:Clear()
   orders, byKey = {}, {}
 end
@@ -259,22 +279,39 @@ function Supplies.LastKind(key)
   return lastKind[key]
 end
 
-function Supplies:Sold(name, goods, gold, value, withPortal)
+function Supplies:Sold(name, goods, gold, value, withPortal, quiet)
+  local key = ns.Key(name)
   if gold > 0 then ns.Session:RecordSupply(gold, value, goods) end
-  lastKind[ns.Key(name)] = (goods.food or 0) > (goods.water or 0) and "food" or "water"
-  local order = byKey[ns.Key(name)]
+  lastKind[key] = (goods.food or 0) > (goods.water or 0) and "food" or "water"
+  local order = byKey[key]
   -- Shows up in Conversations, so the pill turns to Paid after the trade.
-  if gold >= value and (gold > 0 or value == 0) then paidFor[ns.Key(name)] = true end
+  if gold >= value and (gold > 0 or value == 0) then paidFor[key] = true end
   if not withPortal and gold >= value then
     local text = gold > 0 and string.format(L["paid %s for food and water"], ns.Money.Text(gold))
       or L["got food and water for free"]
     ns.Log.Add("trade", name, "", text)
   end
+  local plain = ns.Counter.Plain(key)
+  if plain and not withPortal and gold >= value then
+    if quiet then ns.Counter.Bought(key) else ns.Counter.Thanks(name, goods, gold - value) end
+  end
   if order then
+    local later = order.later
+    order.later = nil
     self:Deliver(order, goods)
-    if not withPortal and gold >= value then
+    if not withPortal and gold >= value and not plain then
       ns.Messages:Reply(delivered(order, goods), "supplyThanks", 30)
-      if not byKey[order.key] then kickBuyer(order) end
+    end
+    if later and gold >= value then
+      if not byKey[key] then
+        byKey[key] = order
+        orders[#orders + 1] = order
+      end
+      ns.WalkUp.Store(order, (order.water or 0) + later.water, (order.food or 0) + later.food)
+      order.since = GetTime()
+      order.confirmed = { mark = "", water = order.water or 0, food = order.food or 0 }
+    elseif not withPortal and gold >= value and not byKey[key] then
+      kickBuyer(order)
     end
   end
   if not withPortal and gold > 0 and gold >= value and ns.db.profile.paidSound then ns.PlayCoins() end

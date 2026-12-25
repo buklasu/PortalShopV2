@@ -732,7 +732,8 @@ local function refreshHeader()
   header.tavern.unread:SetShown(ns.Tavern:Unread())
   local open = ns.Session:IsOpen() or ns.Demo:Active()
   local away = open and ns.Pickup:OnTrip() and not ns.Demo:Active()
-  header.toggle.Set(open, away)
+  header.toggle.Set(open, away or ns.Rescue:OnBreak())
+  header.pause.Refresh()
   if ns.Test.On() then
     header.state:SetText(UI.Upper(L["Tester mode"]))
     UI.Color(header.state, C.gold)
@@ -751,6 +752,7 @@ local function adState()
       string.format(L["Next ad in %ds"], wait), C.text
   end
   if open and ns.Portals:Paused() then return L["Ads paused"], L["Ads wait until the portal closes"], C.dim end
+  if open and ns.Rescue:OnBreak() then return L["Ads paused"], L["Ads wait until you click Resume"], C.gold end
   if open and ns.Pickup:OnTrip() then return L["Ads paused"], L["Ads wait until you are back"], C.dim end
   if ns.Ads:AutoArmed() then return L["Ad on next key"], L["Ad goes out on your next key press"], C.accent end
   if ns.db.profile.autoAd and not open then
@@ -884,12 +886,43 @@ local function buildChip()
   return chip
 end
 
+-- Pause and Resume, both your own click. It glows when someone waits for you
+-- to come after a portal you opened by mistake.
+local function buildPause(width, height)
+  local pause = UI.Button(frame, UI.Upper(L["Pause"]), width, height or CHIP_HEIGHT, C.surface, C.soft)
+  pause.label:SetFont(UI.TITLE_FONT, 12, "")
+  pause.glow = pause:CreateTexture(nil, "ARTWORK")
+  pause.glow:SetAllPoints()
+  UI.Paint(pause.glow, C.gold, 0.45)
+  pause.blink = pause.glow:CreateAnimationGroup()
+  pause.blink:SetLooping("BOUNCE")
+  local fade = pause.blink:CreateAnimation("Alpha")
+  fade:SetFromAlpha(1)
+  fade:SetToAlpha(PULSE_LOW)
+  fade:SetDuration(PULSE_TIME)
+  fade:SetSmoothing("IN_OUT")
+  pause.label:SetDrawLayer("OVERLAY")
+  function pause.Refresh()
+    local on, wanted = ns.Rescue:OnBreak(), ns.Rescue:Wanted()
+    pause:SetShown(ns.Session:IsOpen())
+    pause.label:SetText(UI.Upper(on and L["Resume"] or L["Pause"]))
+    UI.Color(pause.label, (on or wanted) and C.gold or C.soft)
+    pause.glow:SetShown(wanted)
+    if wanted then pause.blink:Play() else pause.blink:Stop() end
+  end
+  pause:SetScript("OnClick", function() ns.Rescue:Toggle() end)
+  pause:Hide()
+  return pause
+end
+
 local function buildSmallHeader()
   header = {}
   header.toggle = buildChip()
   header.toggle:SetPoint("TOPLEFT", PAD, -9)
   header.state = UI.Title(frame, 12, C.dim)
   header.state:SetPoint("LEFT", header.toggle, "RIGHT", 6, 0)
+  header.pause = buildPause(62)
+  header.pause:SetPoint("LEFT", header.toggle, "RIGHT", 6, 0)
   header.state:Hide()
   local close = UI.Close(frame, function() MainWindow:Toggle() end)
   close:SetPoint("TOPRIGHT", -5, -8)
@@ -985,6 +1018,12 @@ local function buildList()
   local title = UI.Title(list, 11, C.accent)
   title:SetPoint("TOPLEFT", 2, -4)
   title:SetText(UI.Upper(L["Customers"]))
+  if not header.pause then
+    header.pause = buildPause(78, 20)
+    header.pause:SetPoint("LEFT", title, "RIGHT", 12, 0)
+    header.pause:SetParent(list)
+    header.pause:SetFrameLevel(list:GetFrameLevel() + 5)
+  end
   list.caption = UI.Label(list, 12, C.dim, nil, "RIGHT")
   list.caption:SetPoint("TOPRIGHT", -2, -4)
   notice = CreateFrame("Frame", nil, list)

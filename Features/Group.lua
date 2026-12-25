@@ -107,6 +107,11 @@ function Group:Invite(customer, manual)
   return true
 end
 
+-- They left the other group or ask again: the next invite goes out at once.
+function Group.Forget(key)
+  invitedAt[key] = nil
+end
+
 function Group:NeedsMark()
   local profile = ns.db.profile
   if not ns.Session:IsOpen() or not profile.markSelf or ns.Demo:Active() or not IsInGroup() then return false end
@@ -137,6 +142,12 @@ function Group:Thank(customer)
     if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then Customers:SetStatus(customer, "ported") end
     return ns.Changed()
   end
+  if customer.saidThanks then
+    -- The thanks for the food and water named the portal too.
+    customer.saidThanks = nil
+    if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then Customers:SetStatus(customer, "ported") end
+    return ns.Changed()
+  end
   local tip = not ns.TipsOnly() and customer.dest and not customer.tipThanked and Customers:Tip(customer) > 0
   if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then
     Customers:SetStatus(customer, "ported")
@@ -152,6 +163,13 @@ function Group:Thank(customer)
 end
 
 function Group:Busy(customer)
+  if ns.Counter.Plain(customer.key) then
+    Customers:SetStatus(customer, "busy")
+    customer.busySince = customer.busySince or GetTime()
+    if not ns.db.profile.retryBusy then invitedAt[customer.key] = nil end
+    ns.Counter.Busy(customer.name)
+    return
+  end
   if customer.source == "channel" and not customer.replied then
     if ns.Chat.RememberBusy then pcall(ns.Chat.RememberBusy, customer) end
     -- That invite failed: "inv" a moment later gets a new one at once.
@@ -448,6 +466,7 @@ local function age(customer, now)
   if status == "busy" then
     local retry = ns.db.profile.retryBusy
     if now - (customer.busySince or customer.since) > (retry and BUSY_TTL or BUSY_WAIT_TTL) then
+      if ns.Chat.RememberBusy then ns.Chat.RememberBusy(customer) end
       Customers:Drop(customer, L["still in another group, dropped"])
       return true
     end

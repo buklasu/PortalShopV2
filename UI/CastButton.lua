@@ -99,6 +99,7 @@ local function dueSpell()
   if urgent then return urgent.entry.spell end
   local portal = Customers:Next()
   if portal then return not ns.Demo:Active() and portal.spell or nil end
+  if ns.Rescue:Step() then return nil, true end
   if pickupTarget() or homeStep() then return nil, true end
   local need = conjureNeed(false)
   return need and need.entry.spell or nil
@@ -132,6 +133,13 @@ local function castAction()
   local portal = Customers:Next()
   local spell = portal and not ns.Demo:Active() and portal.spellName or nil
   local away, way, hop
+  if not portal then
+    local go, to = ns.Rescue:Step()
+    if go then
+      local name = ns.SpellName(to.teleport)
+      if name then return "spell", name, nil, false end
+    end
+  end
   if not portal then away, way, hop = pickupTarget() end
   if way == "scroll" and not ns.IsResting() then away = nil end
   local step
@@ -523,6 +531,15 @@ local function showHome(step, portal)
   end
 end
 
+local function showRescue(step, portal)
+  local victim = ns.Rescue:Victim()
+  local sub = step == "go" and string.format(L["%s waits there"], Templates.FirstName(victim.name)) or L["Then click Resume"]
+  look(ns.SpellIcon(portal.teleport), string.format(L["Teleport to %s"], portal.name), sub, UI.TINTS[portal.key] or C.accent,
+    step == "go" and L["Pick up"] or L["Way home"])
+  castSpell = ns.SpellName(portal.teleport)
+  if castSpell then showCast() end
+end
+
 local function firstNames(names)
   local list = {}
   for i, name in ipairs(names) do list[i] = Templates.FirstName(name) end
@@ -598,6 +615,8 @@ function CastButton:Refresh()
   local step, home
   if not portal and not away then step, home = homeStep() end
   local need = not portal and not away and not step and conjureNeed(false) or nil
+  local rescue, rescueTo
+  if not portal then rescue, rescueTo = ns.Rescue:Step() end
   local mana, entry = manaStep()
   if mana then
     showMana(mana, entry)
@@ -605,6 +624,8 @@ function CastButton:Refresh()
     showConjure(urgent, true)
   elseif portal then
     showPortal(portal)
+  elseif rescue then
+    showRescue(rescue, rescueTo)
   elseif away then
     showPickup(away, way, hop)
   elseif step then

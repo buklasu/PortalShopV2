@@ -18,7 +18,7 @@ local went = {}              -- who got a portal: where they paid for, where the
 -- Where you stand -----------------------------------------------------------------
 
 local DEFAULT_SPOTS = {
-  orgrimmar = L["near the bank, on the main road between the cactus and the campfire"],
+  orgrimmar = L["near the bank, between the cactus and the campfire"],
 }
 
 function Help.City()
@@ -50,7 +50,8 @@ local WHERE = {
 local WRONG = {
   "wrong portal", "wrong port%f[%A]", "wrong city", "wrong one", "wrong place", "wrong way", "wrong town", "wrong click", "missclick", "misclick",
   "not the right portal", "took the wrong", "clicked the wrong", "went to the wrong", "different city", "this is not",
-  "this isn'?t", "not where i", "zly portal", "zły portal", "nie ten portal", "nie to miasto", "zle miasto", "złe miasto",
+  "this isn'?t", "not where i", "this is thunder", "this is tb", "this is uc%f[%A]", "this is undercity", "this is org", "im in tb", "im in uc%f[%A]",
+  "im in thunder", "im in undercity", "opened the wrong", "wrong portal", "zly portal", "zły portal", "nie ten portal", "nie to miasto", "zle miasto", "złe miasto",
 }
 local UPSET = { "%f[%a]wtf%f[%A]", "what the f", "what the hell", "%f[%a]wth%f[%A]", "%f[%a]omg%f[%A]", "%f[%a]bruh%f[%A]", "co jest", "co to k", "^%s*%?%?+%s*$" }
 local GEMS = { "mana gem", "mana ruby", "mana citrine", "mana agate", "mana jade", "mana stone" }
@@ -95,6 +96,10 @@ local KNOWN = { ask = "quote", askHeld = "quoteHeld", which = "quote", askPaid =
 
 function Help.KeepCity(customer)
   cities[customer.key] = { dest = customer.dest, at = GetTime() }
+end
+
+function Help.ForgetCity(key)
+  cities[key] = nil
 end
 
 function Help.CityOf(key)
@@ -222,6 +227,8 @@ local PIN_AGAIN = 600
 
 -- Said to be in a group of their own: no more invites for food and water.
 function Help.Grouped(key)
+  if ns.Counter.IsGrouped(key) then return true end
+  if ns.Counter.Plain(key) then return false end
   return grouped[key] ~= nil and GetTime() - grouped[key] < PIN_AGAIN
 end
 
@@ -236,6 +243,11 @@ local function pinLink()
   if not x or not y or x <= 0 or y <= 0 then return nil end
   return string.format("|cffffff00|Hworldmap:%d:%d:%d|h[%s]|h|r", map, math.floor(x * 10000 + 0.5),
     math.floor(y * 10000 + 0.5), MAP_PIN_HYPERLINK or "Map Pin Location")
+end
+
+function Help.Link()
+  local ok, link = pcall(pinLink)
+  return ok and link or nil
 end
 
 -- Your spot on their map, one click. After the words, so they know it anyway.
@@ -254,6 +266,12 @@ end
 -- They are in another group and it is about food and water, or about a portal.
 function Help.TellOwnParty(name, portal)
   local key = ns.Key(name)
+  if ns.Counter.Plain(key) then
+    if Help.Grouped(key) then return end
+    ns.Counter.JoinedMine(name, portal)
+    ns.Log.Add("invite", name, "", L["in their own group, told where you are"])
+    return
+  end
   if Help.Grouped(key) then return end
   grouped[key] = GetTime()
   local known = ns.Customers:Find(key)
@@ -326,20 +344,88 @@ local function remember(customer)
     entry = { name = customer.name, key = customer.key, dest = customer.dest, at = GetTime() }
     went[customer.key] = entry
   end
+  entry.paid = math.max(entry.paid or 0, customer.paid or 0)
   return entry
+end
+
+-- Portals you opened that nobody had paid for: a mistake of yours.
+local mistakes = {}
+
+function Help:OnPortalOpened(_, key)
+  mistakes[key] = nil
+  local paidOther = false
+  for _, customer in ipairs(ns.Customers:All()) do
+    if not customer.demo and customer.unit and customer.dest == key then return end
+    if not customer.demo and customer.unit and customer.status == "paid" and customer.dest then paidOther = true end
+  end
+  if paidOther then mistakes[key] = GetTime() end
+end
+
+local function myFault(entry, there)
+  return there ~= nil and mistakes[there] ~= nil and not ns.Portals:IsOpen(entry.dest)
 end
 
 local function wrongPlace(entry, customer, there)
   entry.there = there
   local portal, meant = ns.PortalByKey(there), ns.PortalByKey(entry.dest)
   ns.Log.Add("portal", entry.name, portal.name, string.format(L["clicked the portal to %s, paid for %s"], portal.name, meant.name))
+  if myFault(entry, there) then
+    entry.mine, entry.told = true, true
+    if customer then ns.Customers:Drop(customer, L["took the portal you opened by mistake"]) end
+    ns.Rescue.Wrong(entry, there, entry.paid)
+    return
+  end
   ns.Notify(string.format(L["%s clicked the wrong portal: %s instead of %s."], entry.name, portal.name, meant.name), "info", 10)
+  if ns.Counter.Plain(entry.key) and not entry.told then
+    entry.told = true
+    ns.Counter.Say(entry.name, "wrongTold", { there = portal.name, city = meant.name })
+  end
   if customer and customer.status == "paid" then
     -- Gone through the other one: nothing left to open for them.
     if ns.db.profile.autoKick then ns.Group:QueueKick(customer.name) end
     ns.Customers:Drop(customer, L["took the other portal"])
   end
   ns.Changed()
+end
+
+local NO_COME = { "come get", "come for me", "come to me", "pick me up", "port me back", "get me back", "bring me back", "take me back",
+  "can u come", "can you come", "u come", "wroc po", "przyjdz" }
+local REFUND = { "gold back", "money back", "refund", "give me my", "oddaj", "zwrot" }
+local BACK = { "im back", "i'm back", "back in org", "am back", "again", "one more time", "wrocilem", "jestem z powrotem" }
+
+-- What they write after the wrong portal. True when that is dealt with.
+local function afterWrong(msg, entry)
+  if entry.mine or not entry.told then return false end
+  local text = lowered(msg.text)
+  local customer = ns.Customers:Find(msg.key)
+  if customer and ns.Customers:HasPaid(customer) and customer.paid > 0 then return false end
+  local parsed = ns.Parser.Parse(msg.text)
+  local function note(result)
+    ns.Log.Add("whisper", msg.sender, msg.text, result)
+    return true
+  end
+  if has(text, NO_COME) then
+    ns.Counter.Say(msg.sender, "wrongNoCome")
+    return note(L["wrong portal: wants you to come"])
+  end
+  if has(text, REFUND) then
+    ns.Counter.Say(msg.sender, "wrongNoRefund")
+    return note(L["wrong portal: wants the gold back"])
+  end
+  local asks = parsed.dest == entry.dest or has(text, BACK) and parsed.dest == nil
+  if asks and not entry.again and not Help.SaysWrong(msg.text) and ns.Portals:Get(entry.dest) then
+    -- Back on their own: once more, and free this once.
+    entry.again = true
+    went[msg.key] = nil
+    customer = customer or ns.Customers:Add(msg.sender, "whisper", msg.class)
+    customer.dest, customer.agreedPrice, customer.paid, customer.tipThanked = entry.dest, 0, 0, true
+    customer.replied = true
+    ns.Counter.Say(msg.sender, "wrongAgain", { city = ns.PortalByKey(entry.dest).name })
+    if ns.Group:Has(msg.key) then ns.Group:UpdateRoster() else ns.Group:Invite(customer, true) end
+    ns.Changed()
+    return note(L["back after the wrong portal, free this time"])
+  end
+  return false
 end
 
 -- Someone who paid turns up in another of your cities than the one they paid for.
@@ -429,6 +515,25 @@ end
 -- True when the message is dealt with and nothing else should read it.
 function Help:Answer(msg)
   local entry = Help.Went(msg.key)
+  if entry and ns.Counter.Plain(msg.key) then
+    if afterWrong(msg, entry) then return true end
+    if not entry.told and not entry.arrived and Help.SaysWrong(msg.text, entry.there ~= nil or GetTime() - entry.at < 120) then
+      -- Not seen where they went. If you had opened one nobody paid for, that was it.
+      for there in pairs(mistakes) do
+        if there ~= entry.dest and GetTime() - mistakes[there] < REMEMBER and myFault(entry, there) then
+          entry.there, entry.mine, entry.told = there, true, true
+          local customer = ns.Customers:Find(msg.key)
+          if customer then ns.Customers:Drop(customer, L["took the portal you opened by mistake"]) end
+          ns.Rescue.Wrong(entry, there, entry.paid)
+          return ns.Rescue:Listen(msg)
+        end
+      end
+      entry.told = true
+      ns.Counter.Say(msg.sender, "wrongUnseen")
+      ns.Log.Add("whisper", msg.sender, msg.text, L["wrong portal, explained"])
+      return true
+    end
+  end
   if entry and Help.SaysWrong(msg.text, entry.there ~= nil or GetTime() - entry.at < 120) then
     -- Told once; whatever follows is between you and them.
     if entry.told then
@@ -444,6 +549,11 @@ function Help:Answer(msg)
     return true
   end
   if not entry and string.find(lowered(msg.text), "wrong port", 1, true) then
+    if ns.Counter.Plain(msg.key) then
+      ns.Counter.Say(msg.sender, "wrongUnseen")
+      ns.Log.Add("whisper", msg.sender, msg.text, L["wrong portal, explained"])
+      return true
+    end
     ns.Messages:Reply(target(msg), "wrongPortalMaybe", 300)
     ns.Log.Add("whisper", msg.sender, msg.text, L["wrong portal, explained"])
     return true
@@ -466,12 +576,22 @@ function Help:Answer(msg)
   end
   if Help.OwnGroup(msg.text) then
     other()
+    if ns.Counter.Plain(msg.key) and other() then
+      -- What they ask for is answered next, with this in it.
+      ns.Counter.MarkGrouped(msg.key)
+      return false
+    end
     local customer = ns.Customers:Find(msg.key)
     Help.TellOwnParty(msg.sender, parsed.dest ~= nil or customer ~= nil and customer.dest ~= nil)
     ns.Log.Add("whisper", msg.sender, msg.text, L["has their own group"])
     return not other()
   end
   if Help.AsksWhere(msg.text) then
+    if ns.Counter.Plain(msg.key) then
+      ns.Counter.Say(msg.sender, "whereAmI")
+      ns.Log.Add("whisper", msg.sender, msg.text, L["asked where you are"])
+      return not other()
+    end
     local spot = Help.Spot()
     ns.Messages:Reply(target(msg), spot ~= "" and "whereSpot" or "whereCity", ASK_AGAIN)
     Help.Pin(msg.sender)
@@ -489,5 +609,6 @@ function Help:Answer(msg)
 end
 
 function Help:OnEnable()
+  self:RegisterMessage(ns.PORTAL_OPENED, "OnPortalOpened")
   self:ScheduleRepeatingTimer("Look", TICK)
 end

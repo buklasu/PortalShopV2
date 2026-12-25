@@ -117,6 +117,15 @@ local function take(request)
   customer.dest = request.dest or customer.dest
   local order
   if request.supply and ns.Supplies:On() then order = ns.Supplies:Add(sender, "channel", request.class, request.supply) end
+  if order and customer.dest and not request.pickup and ns.Counter.Plain(key) and ns.db.profile.autoOffer then
+    -- The price first; the invite once they answer.
+    order.said, order.offered, customer.offered = message, true, true
+    ns.WalkUp.Note(order, message)
+    ns.Counter.Both(customer, { offer = true, text = message })
+    log(sender, message, ns.Chat.OutcomeText(L["offer sent"], customer))
+    ns.Changed()
+    return
+  end
   log(sender, message, ns.Chat.OutcomeText(approach(customer, key, request.nearby, request.sure), customer))
   if order and ns.WalkUp and inStock(order) and not order.offered then
     order.said, order.offered = message, true
@@ -213,30 +222,17 @@ function Leads:SendWaiting()
   end
 end
 
--- They left without paying and still ask around: told the price once, not
--- invited again until they whisper.
-local LOOKING = 900
-local LOOKING_ROW = 120
-local looking = {}
-
-function Leads.StillLooking(customer)
-  if customer.status ~= "unpaid" or customer.looking or not customer.dest then return end
-  customer.looking = true
-  looking[customer.key] = GetTime()
-  customer.since = GetTime() - math.max(0, (ns.Flow.Expires("unpaid") or 0) - LOOKING_ROW)
-  ns.Messages:Reply(customer, "stillLooking", LOOKING)
-  ns.Log.Add("group", customer.name, "", L["left, still looking"])
-  ns.Changed()
-end
-
 function Leads:OnPublic(msg)
-  if looking[msg.key] and GetTime() - looking[msg.key] < LOOKING and not ns.Customers:Find(msg.key) then return end
+  if ns.Rescue:OnBreak() and not ns.Customers:Find(msg.key) then return end
   local portals = ns.Portals:Any()
   local known = portals and Customers:Find(msg.key)
   if known then
-    if known.status ~= "lead" then ns.Chat:OnCustomerChat(known, msg, "chat") end
-    Leads.StillLooking(known)
-    return
+    if known.status ~= "unpaid" then
+      if known.status ~= "lead" then ns.Chat:OnCustomerChat(known, msg, "chat") end
+      return
+    end
+    -- Left without buying: that was a no. Asking again is a new request.
+    Customers:Drop(known)
   end
   if not ns.db.profile.readChannels or msg.watched == false then return end
   if ns.Rivals.IsAd(msg.text) then
@@ -250,6 +246,10 @@ function Leads:OnPublic(msg)
   local buysPortal = portals and kind == Intent.BUY
   if parsed.free and not isMage(msg) and not Leads.IgnoredBy(msg.text)
     and (buysPortal or Intent.Supply(parsed) == Intent.SUPPLY) and Leads.TellNotFree(parsed, msg, "chat") then
+    return
+  end
+  if buysPortal and not parsed.dest and ns.Counter.NoPortal(msg.text) then
+    log(msg.sender, msg.text, L["ignored: city not offered"])
     return
   end
   if buysPortal then
