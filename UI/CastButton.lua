@@ -99,7 +99,6 @@ local function dueSpell()
   if urgent then return urgent.entry.spell end
   local portal = Customers:Next()
   if portal then return not ns.Demo:Active() and portal.spell or nil end
-  if ns.Rescue:Step() then return nil, true end
   if pickupTarget() or homeStep() then return nil, true end
   local need = conjureNeed(false)
   return need and need.entry.spell or nil
@@ -113,6 +112,7 @@ local function manaStep()
   local step, entry = ns.Mana.Step(spell)
   if step then return step, entry end
   if spell or ns.Group:NeedsMark() then return nil end
+  if ns.Rescue:Step() then return nil end
   local own = ns.Mana.OwnWater()
   if own then return "own", own end
   return nil
@@ -133,13 +133,6 @@ local function castAction()
   local portal = Customers:Next()
   local spell = portal and not ns.Demo:Active() and portal.spellName or nil
   local away, way, hop
-  if not portal then
-    local go, to = ns.Rescue:Step()
-    if go then
-      local name = ns.SpellName(to.teleport)
-      if name then return "spell", name, nil, false end
-    end
-  end
   if not portal then away, way, hop = pickupTarget() end
   if way == "scroll" and not ns.IsResting() then away = nil end
   local step
@@ -151,6 +144,10 @@ local function castAction()
   if not portal and not away and not step then
     local need = conjureNeed(false)
     if need then return "spell", need.entry.spell, nil, false end
+    -- Going for someone after a portal opened by mistake: only when there is nothing else to do.
+    local go, to = ns.Rescue:Step()
+    local name = go and ns.SpellName(to.teleport)
+    if name and not ns.Group:NeedsMark() then return "spell", name, nil, false end
   end
   local use = away and pickupLine(away, way, hop) or nil
   local marks = ns.Group:NeedsMark()
@@ -616,7 +613,7 @@ function CastButton:Refresh()
   if not portal and not away then step, home = homeStep() end
   local need = not portal and not away and not step and conjureNeed(false) or nil
   local rescue, rescueTo
-  if not portal then rescue, rescueTo = ns.Rescue:Step() end
+  if not portal and not away and not step and not need and not ns.Group:NeedsMark() then rescue, rescueTo = ns.Rescue:Step() end
   local mana, entry = manaStep()
   if mana then
     showMana(mana, entry)

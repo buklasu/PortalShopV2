@@ -15,6 +15,7 @@ local AGAIN = 600
 local MAIL_EVERY = 90
 local NOTICE = 30
 local REMEMBER = 1800
+local SCROLL_FOR = 60
 
 local onBreak, victim = false, nil
 local told, asked = {}, {}
@@ -40,7 +41,7 @@ local function save()
 end
 
 local function filled()
-  return { there = name(victim.there), city = name(victim.dest), paid = ns.Money.Text(victim.paid) }
+  return { there = victim.place or name(victim.there), city = name(victim.dest), paid = ns.Money.Text(victim.paid) }
 end
 
 local function say(template)
@@ -203,22 +204,37 @@ local function teleportTo(key)
   return nil
 end
 
+-- With them, however you got there: the teleport, your own portal, a scroll.
+local function withThem()
+  local here = ns.Portals:Here()
+  if here ~= nil and here == victim.there then return true end
+  if victim.home ~= nil and here == victim.home then return false end
+  for _, unit in ipairs(ns.GroupUnits()) do
+    local who = ns.UnitFullName(unit)
+    if who and ns.Key(who) == victim.key then return ns.CanSee(unit) == true end
+  end
+  return false
+end
+
 -- What your key does for this: "go" there, or "home" again.
 function Rescue:Step()
   if not onBreak or not victim or victim.mode ~= "come" or ns.Demo:Active() then return nil end
   local here = ns.Portals:Here()
   if not victim.served then
-    if here == victim.there or not allServed() then return nil end
+    if victim.here or here == victim.there or not allServed() then return nil end
+    -- Your own portal there is open, or you are on your way with a scroll: no teleport.
+    if ns.Portals:IsOpen(victim.there) or victim.scrollAt and GetTime() - victim.scrollAt < SCROLL_FOR then return nil end
     local portal = teleportTo(victim.there)
     return portal and "go" or nil, portal
   end
-  if here == victim.home then return nil end
+  if here == victim.home or ns.Portals:IsOpen(victim.home) then return nil end
   local portal = victim.home and teleportTo(victim.home)
   return portal and "home" or nil, portal
 end
 
 local function arrive()
   victim.here = true
+  if ns.Portals:Here() ~= victim.there then victim.place = ns.Portals:Where() end
   local inside = ns.Group:Has(victim.key)
   say(inside and "myHereIn" or "myHere")
   if not inside then ns.Invite(victim.name) end
@@ -241,14 +257,16 @@ local function lookAfter()
     return
   end
   if victim.served then
-    if here == victim.home then
+    if not onBreak then
+      finish()
+    elseif here == victim.home then
       ns.Notify(L["Back. Click Resume when you are in your place."], "good", NOTICE)
       finish()
     end
     return
   end
   if not onBreak then return end
-  if here == victim.there then
+  if victim.here or withThem() then
     if not victim.here then
       arrive()
     elseif not ns.Customers:Find(victim.key) then
@@ -281,11 +299,21 @@ function Rescue:OnOpenChanged(_, open)
   ns.Changed()
 end
 
+function Rescue:UNIT_SPELLCAST_SUCCEEDED(_, unit, _, spell)
+  if ns.IsSecret(unit) or unit ~= "player" or ns.IsSecret(spell) or spell ~= ns.Pickup.SPELL then return end
+  if victim and onBreak and not victim.here then
+    victim.scrollAt = GetTime()
+    ns.Changed()
+  end
+end
+
 function Rescue:OnEnable()
   local saved = ns.db.char.rescue
   if type(saved) == "table" and type(saved.at) == "number" and time() - saved.at < KEEP then
     onBreak, victim = saved.on == true, saved.victim
+    if victim then victim.scrollAt = nil end
   end
   self:ScheduleRepeatingTimer("Tick", TICK)
   self:RegisterMessage(ns.OPEN_CHANGED, "OnOpenChanged")
+  self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 end
