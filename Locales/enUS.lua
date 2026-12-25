@@ -1438,3 +1438,18 @@ L["Pause"] = true
 L["Resume"] = true
 
 L["stack of %s"] = true
+
+L["Pin to the left"] = true
+L["Pin to the right"] = true
+L["Pin above"] = true
+L["Pin below"] = true
+L["Free"] = true
+L["Take it off and drag it where you want it"] = true
+L["Reply"] = true
+L["To current"] = true
+L["Current"] = true
+L["+%d more"] = true
+L["Deck view"] = true
+L["For the Steam Deck, with big letters: five customers down the right side and what the current one writes at the bottom. It follows the customer who is on now, until you click another. Turning it on or off reloads the game's interface."] = true
+
+L["Next key"] = true

@@ -282,8 +282,8 @@ Settings.DECK = {
     hint = L["A trade opens: the cursor goes to Trade. Press A twice and the pointer comes up for Accept, A once more and you are done. Your portal key casts, as always. Every press is yours."],
   },
   {
-    key = "deckView", text = L["Small window"],
-    hint = L["One narrow window with big letters, made for the Steam Deck: the wheel, your mana, who has paid and the last message. Click a customer for the conversation. Turning it on or off reloads the game's interface."],
+    key = "deckView", text = L["Deck view"],
+    hint = L["For the Steam Deck, with big letters: five customers down the right side and what the current one writes at the bottom. It follows the customer who is on now, until you click another. Turning it on or off reloads the game's interface."],
     set = function(on)
       profile().deckView = on
       ReloadUI()

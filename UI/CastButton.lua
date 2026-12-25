@@ -390,7 +390,7 @@ end
 function CastButton:Build(parent, width, height)
   owner = parent
   if ns.small then
-    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 78, 100, 46, 8, 44
+    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 42, 8, 46
   end
   button = CreateFrame("Button", CAST_NAME, parent, "SecureActionButtonTemplate")
   button:SetSize(width, height)
@@ -403,10 +403,10 @@ function CastButton:Build(parent, width, height)
   button.icon = UI.CircleIcon(button, ICON_SIZE)
   button.icon:SetPoint("CENTER", ring, "CENTER", 0, 0)
   button.kind = UI.Title(button, 11, C.dim)
-  button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.small and -8 or -16)
-  button.title = UI.Title(button, ns.small and 19 or 24, C.text)
+  button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.small and -5 or -16)
+  button.title = UI.Title(button, ns.small and 22 or 24, C.text)
   button.title:SetPoint("TOPLEFT", button.kind, "BOTTOMLEFT", 0, -3)
-  button.sub = UI.Label(button, ns.small and 14 or 13, C.soft)
+  button.sub = UI.Label(button, ns.small and 16 or 13, C.soft)
   button.sub:SetPoint("TOPLEFT", button.title, "BOTTOMLEFT", 0, -4)
   local key = CreateFrame("Frame", nil, button)
   key:SetSize(30, 26)
@@ -553,7 +553,7 @@ local function showConjure(need, forTrade)
     sub = string.format(L["For %s, %s"], firstNames(need.names), missing)
   end
   local tint = need.entry.kind == "water" and C.accent or C.gold
-  look(ns.Stock.Icon(need.entry), ns.Stock.Name(need.entry), sub, tint, L["Conjure"])
+  look(ns.Stock.Icon(need.entry), ns.small and ns.Stock.Short(need.entry) or ns.Stock.Name(need.entry), sub, tint, L["Conjure"])
   castSpell = ns.SpellName(need.entry.spell)
   if castSpell then showCast() end
 end
@@ -577,7 +577,7 @@ local function showMana(step, entry)
     castSpell = ns.SpellName(entry.spell)
     if castSpell then showCast() end
   elseif step == "own" then
-    look(ns.Stock.Icon(entry), ns.Stock.Name(entry), L["For yourself, so you never run dry"], WATER_TINT, L["Your water"])
+    look(ns.Stock.Icon(entry), ns.small and ns.Stock.Short(entry) or ns.Stock.Name(entry), L["For yourself, so you never run dry"], WATER_TINT, L["Your water"])
     castSpell = ns.SpellName(entry.spell)
     if castSpell then showCast() end
   else

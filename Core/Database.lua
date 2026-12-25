@@ -40,6 +40,7 @@ local DEFAULTS = {
     talkHideChat = true,
     talkAutoOpen = false,
     talkOpen = false,
+    talkSide = "right",
     testMode = false,
     freeGuild = false,
     freeFriends = false,

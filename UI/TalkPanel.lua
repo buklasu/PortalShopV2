@@ -48,18 +48,24 @@ local VIA = { party = L["party"], say = L["say"], chat = L["chat"] }
 
 local QUICK_LINES = 1
 
--- Small window: no list of its own, the customers are the list.
+-- Deck view: no list, the column on the right is the list. It stands at the
+-- bottom left of it and always shows the current customer.
+local DECK_HEIGHT = 220
+local TEXT_SIZE = 14
 local function shrink()
-  PAD, GAP, TOP, LIST_WIDTH, WIDTH = 10, 6, 24, 0, 300
+  PAD, GAP, TOP, LIST_WIDTH, WIDTH = 10, 0, 14, 0, 424
   CHAT_X, CHAT_WIDTH = PAD, WIDTH - PAD * 2
   BUBBLE_MAX = CHAT_WIDTH - 24
-  QUICK_HEIGHT, QUICK_LINES, INPUT_HEIGHT = 52, 2, 28
-  BOTTOM = PAD + QUICK_HEIGHT + 6 + INPUT_HEIGHT + 8
+  BUBBLE_PAD, META_HEIGHT, LINE_GAP = 6, 0, 3
+  TEXT_SIZE = 18
+  QUICK_HEIGHT, QUICK_LINES, INPUT_HEIGHT = 30, 1, 32
+  BOTTOM = PAD + QUICK_HEIGHT + 6 + INPUT_HEIGHT + 6
 end
 
 local panel, tab, list, history, field
 local rows, bubbles
 local filter, selected = "all", nil
+local picked, replying = nil, false
 local pending = false
 
 local function profile()
@@ -292,7 +298,7 @@ local function newBubble()
   bubble.bg = UI.Box(bubble)
   bubble.edge = bubble:CreateTexture(nil, "ARTWORK")
   bubble.edge:SetWidth(2)
-  bubble.text = UI.Label(bubble, ns.small and 15 or 12, C.text)
+  bubble.text = UI.Label(bubble, TEXT_SIZE, C.text)
   bubble.text:SetWordWrap(true)
   bubble.text:SetNonSpaceWrap(true)
   bubble.meta = UI.Label(bubble, 10, C.faint)
@@ -359,7 +365,7 @@ local function placeMessage(bubble, line, y)
   bubble.text:SetPoint("TOPLEFT", BUBBLE_PAD, -BUBBLE_PAD + 1)
   local meta = line.at
   if look.tag then meta = meta .. "  ·  " .. UI.Upper(look.tag) end
-  if line.via and VIA[line.via] then meta = meta .. "  ·  " .. UI.Upper(VIA[line.via]) end
+  if ns.small then meta = "" elseif line.via and VIA[line.via] then meta = meta .. "  ·  " .. UI.Upper(VIA[line.via]) end
   bubble.meta:SetText(meta)
   UI.Color(bubble.meta, look.tag and look.edge or C.faint)
   return height + 2 + META_HEIGHT + LINE_GAP
@@ -379,6 +385,19 @@ local function showTalk(talk)
   panel.quick:SetShown(talk ~= nil)
   field:SetShown(talk ~= nil)
   panel.send:SetShown(talk ~= nil)
+  if ns.small then
+    -- Nobody to show: nothing in the way.
+    panel:SetAlpha(talk and 1 or 0)
+    panel:EnableMouse(talk ~= nil)
+    local writing = talk ~= nil and replying
+    panel.quick:SetShown(writing)
+    field:SetShown(writing)
+    panel.send:SetShown(writing)
+    panel.reply:SetShown(talk ~= nil)
+    panel.back:SetShown(picked ~= nil)
+    panel.now:SetShown(picked == nil and talk ~= nil)
+    history:SetPoint("BOTTOMLEFT", CHAT_X, writing and BOTTOM or PAD)
+  end
   if not talk then
     history.child:SetHeight(1)
     return
@@ -388,7 +407,9 @@ local function showTalk(talk)
     local bubble = bubbles.Get()
     bubble.line, bubble.who = line, talk.name
     bubble:EnableMouse(hiddenId(line) ~= nil)
-    if line.who == "event" then y = y + placeEvent(bubble, line, y) else y = y + placeMessage(bubble, line, y) end
+    if ns.small and line.who == "event" then
+      bubble:Hide()
+    elseif line.who == "event" then y = y + placeEvent(bubble, line, y) else y = y + placeMessage(bubble, line, y) end
   end
   history.child:SetHeight(math.max(1, y))
   toBottom()
@@ -411,9 +432,86 @@ local function tradePartner()
   return key
 end
 
+-- Deck view: who the shop is about right now. The one trading with you, then
+-- whoever wrote last, then a paid one, then the first in line.
+local WROTE, STRANGER = 60, 25
+
+local function dealing(key)
+  return Customers:Find(key) ~= nil or ns.Supplies:Find(key) ~= nil
+end
+
+local function wroteAt(talk)
+  for at = #talk.lines, 1, -1 do
+    local line = talk.lines[at]
+    if line.who == "them" then return line.t or 0 end
+  end
+  return 0
+end
+
+local function currentKey()
+  local trade = ns.Trade:Current()
+  if trade and trade.name then return ns.Key(trade.name) end
+  local now, best, bestAt = time(), nil, 0
+  for _, talk in ipairs(ns.Talk.All()) do
+    local at = wroteAt(talk)
+    if at > bestAt and now - at < (dealing(talk.key) and WROTE or STRANGER) then best, bestAt = talk.key, at end
+  end
+  if best then return best end
+  local paid = Customers:WithStatus("paid")[1] or Customers:WithStatus("joined")[1] or Customers:Visible()[1]
+  local order = ns.Supplies:Visible()[1]
+  return paid and paid.key or order and order.key or nil
+end
+
+function TalkPanel.Selected()
+  return selected, picked ~= nil
+end
+
+function TalkPanel:Frame()
+  return panel
+end
+
+-- You clicked a customer: it stays on them until you go back, or they are gone.
+function TalkPanel:Pick(key, name)
+  if picked == key then
+    picked = nil
+  else
+    if not ns.Talk.Get(key) then ns.Talk.Add(name, "event", L["no messages yet"]) end
+    picked = key
+  end
+  self:Follow()
+end
+
+function TalkPanel:Follow()
+  if not panel then return end
+  if picked and not dealing(picked) then
+    local talk = ns.Talk.Get(picked)
+    if not talk or time() - wroteAt(talk) > WROTE then picked = nil end
+  end
+  local wanted = picked or currentKey()
+  -- Not while you are writing to someone.
+  if field and field:HasFocus() and selected and not picked then wanted = selected end
+  if wanted ~= selected then
+    selected = wanted
+    if selected and not ns.Talk.Get(selected) then
+      local who = Customers:Find(selected) or ns.Supplies:Find(selected)
+      if who then ns.Talk.Add(who.name, "event", L["no messages yet"]) end
+    end
+  end
+  showTalk(selected and ns.Talk.Get(selected))
+  if selected then ns.Talk.Read(selected) end
+  ns.Changed()
+end
+
 function TalkPanel:Refresh()
   pending = false
   if not panel or not panel:IsShown() then return end
+  if ns.small then
+    local before, mine = selected, picked
+    if picked or currentKey() ~= before then return self:Follow() end
+    showTalk(selected and ns.Talk.Get(selected))
+    if before ~= selected or mine ~= picked then ns.Changed() end
+    return
+  end
   local talks = {}
   local partner = tradePartner()
   for _, talk in ipairs(ns.Talk.All()) do
@@ -618,12 +716,13 @@ local function buildQuick()
     { "forget", L["Clear"], L["Removes this conversation from the list."] },
   }
   if ns.small then
+    table.remove(actions, 5)
     table.insert(actions, 4, { "spot", L["Where I am"], L["Tells them where you stand, with a pin for their map."] })
-    local width, height = math.floor((CHAT_WIDTH - 8) / 3), (QUICK_HEIGHT - 4) / QUICK_LINES
+    local width, height = math.floor((CHAT_WIDTH - 16) / 5), QUICK_HEIGHT
     for i, action in ipairs(actions) do
       local button = UI.Button(quick, action[2], width, height, C.surface, C.soft)
-      button.label:SetFont(UI.TITLE_FONT, 13, "")
-      button:SetPoint("TOPLEFT", (i - 1) % 3 * (width + 4), -math.floor((i - 1) / 3) * (height + 4))
+      button.label:SetFont(UI.TITLE_FONT, 15, "")
+      button:SetPoint("TOPLEFT", (i - 1) * (width + 4), 0)
       button:SetScript("OnClick", function() quickAction(action[1]) end)
     end
     panel.quick = quick
@@ -658,7 +757,7 @@ end
 local function paintTab()
   if not tab then return end
   local open = panel and panel:IsShown()
-  tab.arrow:SetText(open and "<" or ">")
+  tab.arrow:SetText(TalkPanel.Arrow(open))
   local unread = ns.Talk.Unread() > 0
   tab.unread = unread and not open
   UI.Color(tab.arrow, tab.unread and C.accent or C.soft)
@@ -669,6 +768,7 @@ function TalkPanel:Toggle(show)
   if not panel then return end
   if show == nil then show = not panel:IsShown() end
   panel:SetShown(show)
+  if not ns.small then self:Place() end
   if not ns.small then profile().talkOpen = show end
   paintTab()
   if show then self:Refresh() end
@@ -677,16 +777,129 @@ end
 -- Small window: a customer was clicked. The same one again closes it.
 function TalkPanel:Open(key, name)
   if not panel then return end
+  if ns.small then
+    picked = nil
+    return self:Pick(key, name)
+  end
   if panel:IsShown() and selected == key then return self:Toggle(false) end
   if not ns.Talk.Get(key) then ns.Talk.Add(name, "event", L["no messages yet"]) end
   selected = key
   self:Toggle(true)
 end
 
+-- Which side of the main window the conversations slide out of, or "free":
+-- a window of its own that you drag where you want it.
+local SIDES = { left = true, right = true, top = true, bottom = true, free = true }
+local ACROSS = 280
+local ARROWS = {
+  right = { "<", ">" }, left = { ">", "<" }, top = { "v", "^" }, bottom = { "^", "v" }, free = { "<", ">" },
+}
+
+local function side()
+  local wanted = profile().talkSide
+  return SIDES[wanted] and wanted or "right"
+end
+
+local function placePanel()
+  if not panel or ns.small then return end
+  local main, at = ns.MainWindow:Frame(), side()
+  panel:ClearAllPoints()
+  tab:ClearAllPoints()
+  tab:SetSize(TAB_WIDTH, TAB_HEIGHT)
+  if at == "left" then
+    panel:SetPoint("TOPRIGHT", main, "TOPLEFT", -GAP, 0)
+    panel:SetPoint("BOTTOMRIGHT", main, "BOTTOMLEFT", -GAP, 0)
+    tab:SetPoint("RIGHT", main, "LEFT", 0, 0)
+  elseif at == "top" or at == "bottom" then
+    -- Lined up with the edge of the window that is nearer the middle of the screen.
+    local edge, x = "LEFT", main:GetCenter()
+    if x and x * main:GetScale() > UIParent:GetWidth() / 2 then edge = "RIGHT" end
+    panel:SetHeight(ACROSS)
+    tab:SetSize(TAB_HEIGHT, TAB_WIDTH)
+    if at == "top" then
+      panel:SetPoint("BOTTOM" .. edge, main, "TOP" .. edge, 0, GAP)
+      tab:SetPoint("BOTTOM", main, "TOP", 0, 0)
+    else
+      panel:SetPoint("TOP" .. edge, main, "BOTTOM" .. edge, 0, -GAP)
+      tab:SetPoint("TOP", main, "BOTTOM", 0, 0)
+    end
+  elseif at == "free" then
+    local spot = profile().talkSpot
+    panel:SetHeight(420)
+    panel:SetFrameLevel(main:GetFrameLevel() + 100)
+    if spot then
+      panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", spot[1], spot[2])
+    else
+      panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+    tab:SetPoint("LEFT", main, "RIGHT", 0, 0)
+  else
+    panel:SetPoint("TOPLEFT", main, "TOPRIGHT", GAP, 0)
+    panel:SetPoint("BOTTOMLEFT", main, "BOTTOMRIGHT", GAP, 0)
+    tab:SetPoint("LEFT", main, "RIGHT", 0, 0)
+  end
+  for key, button in pairs(panel.sides) do
+    local on = key == at
+    button.bg:SetColor(on and C.accent or C.surface)
+    UI.Color(button.label, on and C.ground or C.soft)
+  end
+end
+
+function TalkPanel:SetSide(at)
+  if not SIDES[at] then return end
+  -- Taken off: it stays where it is until you drag it.
+  if at == "free" and side() ~= "free" then
+    local left, top = panel:GetLeft(), panel:GetTop()
+    local ratio = panel:GetEffectiveScale() / UIParent:GetEffectiveScale() / profile().scale
+    if left and top then profile().talkSpot = { left * ratio, top * ratio } end
+  end
+  profile().talkSide = at
+  TalkPanel:Place()
+  paintTab()
+  ns.Changed()
+  later()
+end
+
+function TalkPanel.Arrow(open)
+  return ARROWS[side()][open and 1 or 2]
+end
+
+local function buildSides()
+  panel.sides = {}
+  local list = {
+    { "left", "<", 24, L["Pin to the left"] }, { "right", ">", 24, L["Pin to the right"] },
+    { "top", "^", 24, L["Pin above"] }, { "bottom", "v", 24, L["Pin below"] },
+    { "free", UI.Upper(L["Free"]), 42, L["Take it off and drag it where you want it"] },
+  }
+  local x = PAD
+  for _, item in ipairs(list) do
+    local button = CreateFrame("Button", nil, panel)
+    button:SetSize(item[3], 22)
+    button:SetPoint("BOTTOMLEFT", x, PAD + 26)
+    button.bg = UI.Box(button)
+    button.label = UI.Title(button, item[1] == "free" and 11 or 15, C.soft, "CENTER")
+    button.label:SetPoint("CENTER")
+    button.label:SetText(item[2])
+    button:SetScript("OnClick", function() TalkPanel:SetSide(item[1]) end)
+    UI.Tooltip(button, item[4])
+    panel.sides[item[1]] = button
+    x = x + item[3] + 4
+  end
+  panel:SetMovable(true)
+  panel:SetClampedToScreen(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetScript("OnDragStart", function(self)
+    if side() == "free" then self:StartMoving() end
+  end)
+  panel:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local left, top = self:GetLeft(), self:GetTop()
+    if side() == "free" and left and top then profile().talkSpot = { left, top } end
+  end)
+end
+
 local function buildTab(main)
   tab = CreateFrame("Button", nil, main)
-  tab:SetSize(TAB_WIDTH, TAB_HEIGHT)
-  tab:SetPoint("LEFT", main, "RIGHT", 0, 0)
   tab.bg = UI.Box(tab)
   tab.bg:SetColor(C.surface)
   tab.arrow = UI.Title(tab, 18, C.soft, "CENTER")
@@ -701,14 +914,29 @@ local function buildTab(main)
   end)
 end
 
+function TalkPanel:Place()
+  if not panel or not panel.sides then return end
+  ns.MainWindow:MakeRoom()
+  placePanel()
+end
+
+-- The side it is pinned to and the room it takes there; nil while it is closed
+-- or a window of its own.
+function TalkPanel:Wants()
+  if ns.small or not panel or not panel:IsShown() or side() == "free" then return end
+  return side(), WIDTH + GAP, ACROSS + GAP
+end
+
 local function build()
   local main = ns.MainWindow:Frame()
   if not main or panel then return end
   if ns.small then shrink() end
   panel = CreateFrame("Frame", "PortalShopV2Talk", main)
   panel:SetWidth(WIDTH)
-  panel:SetPoint("TOPLEFT", main, "TOPRIGHT", GAP, 0)
-  panel:SetPoint("BOTTOMLEFT", main, "BOTTOMRIGHT", GAP, 0)
+  if ns.small then
+    panel:SetHeight(DECK_HEIGHT)
+    panel:SetPoint("BOTTOMRIGHT", main, "BOTTOMLEFT", 0, 0)
+  end
   panel:EnableMouse(true)
   UI.Window(panel)
   local title = UI.Title(panel, 17, C.text)
@@ -752,7 +980,7 @@ local function build()
 
   list = newScroll(panel, LIST_WIDTH - 6)
   list:SetPoint("TOPLEFT", PAD, -(TOP - 8))
-  list:SetPoint("BOTTOMLEFT", PAD, PAD + 28)
+  list:SetPoint("BOTTOMLEFT", PAD, PAD + 54)
   list:SetWidth(LIST_WIDTH - 6)
   list.empty = UI.Label(panel, 12, C.dim)
   list.empty:SetPoint("TOPLEFT", PAD + 4, -(TOP))
@@ -783,16 +1011,47 @@ local function build()
   buildInput()
   buildQuick()
   buildTab(main)
+  if not ns.small then
+    buildSides()
+    placePanel()
+  end
   if ns.small then
     for _, part in ipairs({ title, wipe, rule, list, list.empty, divider, tab }) do part:Hide() end
     for _, chip in ipairs(panel.chips) do chip:Hide() end
-    panel.who:SetFont(UI.TITLE_FONT, 18, "")
-    panel.who:SetWidth(CHAT_WIDTH - 30)
-    if UISpecialFrames then table.insert(UISpecialFrames, "PortalShopV2Talk") end
-    -- The pad's cursor works in it while it is open; B closes it.
+    close:Hide()
+    panel.who:SetFont(UI.TITLE_FONT, 22, "")
+    panel.who:SetWidth(210)
+    panel.state:SetFont(UI.BODY_FONT, 15, "")
+    history:SetPoint("TOPLEFT", CHAT_X, -52)
+    panel.reply = UI.Button(panel, UI.Upper(L["Reply"]), 64, 32, C.surface, C.text)
+    panel.reply.label:SetFont(UI.TITLE_FONT, 16, "")
+    panel.reply:SetPoint("TOPRIGHT", -PAD, -7)
+    panel.reply:SetScript("OnClick", function()
+      replying = not replying
+      TalkPanel:Follow()
+    end)
+    panel.back = UI.Button(panel, UI.Upper(L["To current"]), 104, 32, C.gold, C.ground)
+    panel.back.label:SetFont(UI.TITLE_FONT, 16, "")
+    panel.back:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0)
+    panel.back:SetScript("OnClick", function()
+      picked = nil
+      TalkPanel:Follow()
+    end)
+    panel.now = UI.Title(panel, 15, C.good, "RIGHT")
+    panel.now:SetPoint("RIGHT", panel.reply, "LEFT", -10, 0)
+    panel.now:SetText(L["Current"])
+    field:SetFont(UI.BODY_FONT, 18, "")
+    -- The pad's cursor works in it.
     if type(ConsolePort) == "table" and ConsolePort.AddInterfaceCursorFrame then
       pcall(ConsolePort.AddInterfaceCursorFrame, ConsolePort, "PortalShopV2Talk")
     end
+    local wait = 0
+    panel:HookScript("OnUpdate", function(_, elapsed)
+      wait = wait + elapsed
+      if wait < 1 then return end
+      wait = 0
+      if not picked and currentKey() ~= selected then TalkPanel:Follow() end
+    end)
   end
   panel:Hide()
   ns.Talk.onChange = function()
@@ -801,7 +1060,7 @@ local function build()
     later()
   end
   panel:SetScript("OnShow", later)
-  if profile().talkOpen and not ns.small then TalkPanel:Toggle(true) end
+  if profile().talkOpen or ns.small then TalkPanel:Toggle(true) end
   paintTab()
 end
 
