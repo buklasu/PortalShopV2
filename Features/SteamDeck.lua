@@ -269,7 +269,7 @@ local wider = false           -- made wider, not moved as a whole
 local asideTill = 0
 
 -- What other addons hang on its middle or right side goes back by as much, so
--- that stands still too. The game's own frames are left alone.
+-- that stands still too, and so do the game's own named below.
 local held = {}
 
 local function theirs(frame)
@@ -279,9 +279,13 @@ local function theirs(frame)
   return not (issecurevariable and issecurevariable(name))
 end
 
-local function holdOne(frame, screen)
+-- The game's own that you see jump: put back to the same place a second later.
+local GAMES = { "Minimap", "MinimapCluster", "MicroButtonAndBagsBar", "BuffBarCooldownViewer", "PlayerFrame", "PartyFrame",
+  "CompactPartyFrame", "TargetFrame", "FocusFrame", "BuffFrame", "DebuffFrame", "UIErrorsFrame" }
+
+local function holdOne(frame, screen, sure)
   if frame.IsForbidden and frame:IsForbidden() then return end
-  if frame.portalShopAccept or not frame:IsShown() or not theirs(frame) then return end
+  if frame.portalShopAccept or not frame:IsShown() or not (sure or theirs(frame)) then return end
   local ratio = screen / frame:GetEffectiveScale()
   for i = 1, frame:GetNumPoints() do
     local point, to, at, x, y = frame:GetPoint(i)
@@ -298,7 +302,9 @@ local places = {}
 local function remember()
   places = {}
   pcall(function()
-    for _, frame in ipairs({ UIParent:GetChildren() }) do
+    local list = { UIParent:GetChildren() }
+    for _, name in ipairs(GAMES) do list[#list + 1] = _G[name] end
+    for _, frame in ipairs(list) do
       pcall(function()
         if frame:IsForbidden() or not frame:IsVisible() or frame.portalShopAccept then return end
         local left, width = frame:GetLeft(), frame:GetWidth()
@@ -330,6 +336,9 @@ local function holdOthers()
   local screen, failed = UIParent:GetEffectiveScale(), 0
   for _, frame in ipairs({ UIParent:GetChildren() }) do
     if not pcall(holdOne, frame, screen) then failed = failed + 1 end
+  end
+  for _, name in ipairs(GAMES) do
+    if _G[name] and not pcall(holdOne, _G[name], screen, true) then failed = failed + 1 end
   end
   local done = 0
   for _, one in ipairs(held) do
