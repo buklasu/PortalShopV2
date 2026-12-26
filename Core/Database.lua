@@ -22,7 +22,6 @@ local DEFAULTS = {
     walkUp = true,
     steamDeck = false,
     acceptUnder = true,
-    acceptStill = true,
     deckView = false,
     onTop = true,
     peekKey = true,

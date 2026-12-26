@@ -243,63 +243,8 @@ local ASIDE = 68
 local before                  -- where the interface was
 local asideTill = 0
 
--- Everything else stands still meanwhile: what other addons (and this one) hang on
--- the interface goes to the left by as much as it goes to the right. The game's
--- own windows are left alone, they do not like to be moved by addons.
-local DEEP = 3
-local held = {}
-
-local function theirs(frame)
-  local name = frame:GetName()
-  if not name then return frame:IsProtected() ~= true end
-  return not (issecurevariable and issecurevariable(name))
-end
-
-local function hold(parent, depth)
-  for _, frame in ipairs({ parent:GetChildren() }) do
-    if not (frame.IsForbidden and frame:IsForbidden()) and frame:IsShown() and not frame.portalShopAccept and theirs(frame) then
-      local by = ASIDE * UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
-      for i = 1, frame:GetNumPoints() do
-        local point, to, at, x, y = frame:GetPoint(i)
-        if point and to == UIParent and not (ns.IsSecret(x) or ns.IsSecret(y)) then
-          held[#held + 1] = { frame, point, at, x, y, x - by }
-        end
-      end
-      if depth < DEEP then hold(frame, depth + 1) end
-    end
-  end
-end
-
-local function standStill()
-  held = {}
-  if ns.db.profile.acceptStill == false then return end
-  local ok, err = pcall(hold, UIParent, 1)
-  local moved = 0
-  for _, one in ipairs(held) do
-    if pcall(one[1].SetPoint, one[1], one[2], UIParent, one[3], one[6], one[5]) then moved = moved + 1 end
-  end
-  log("still", moved .. " of " .. #held, not ok and err or nil)
-end
-
-local function letStand()
-  for _, one in ipairs(held) do
-    pcall(function()
-      for i = 1, one[1]:GetNumPoints() do
-        local point, to, _, x = one[1]:GetPoint(i)
-        -- Moved by its own addon since: that place is the right one.
-        if point == one[2] and to == UIParent and math.abs(x - one[6]) < 0.5 then
-          one[1]:SetPoint(point, UIParent, one[3], one[4], one[5])
-          return
-        end
-      end
-    end)
-  end
-  held = {}
-end
-
 local function putBack()
   if not before or InCombatLockdown() then return end
-  letStand()
   local points = before
   before, asideTill = nil, GetTime() + 0.3
   UIParent:ClearAllPoints()
@@ -316,7 +261,6 @@ local function moveAside()
   for _, point in ipairs(points) do
     UIParent:SetPoint(point[1], point[2], point[3], (point[4] or 0) + ASIDE, point[5] or 0)
   end
-  standStill()
   log("aside", #points .. " points", "left " .. math.floor((UIParent:GetLeft() or 0) + 0.5))
 end
 
