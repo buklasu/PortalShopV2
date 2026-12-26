@@ -21,6 +21,7 @@ local DEFAULTS = {
     inviteSupply = true,
     walkUp = true,
     steamDeck = false,
+    acceptUnder = true,
     deckView = false,
     onTop = true,
     peekKey = true,

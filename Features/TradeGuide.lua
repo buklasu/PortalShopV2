@@ -81,7 +81,7 @@ end
 local function mouse()
   local x, y = GetCursorPosition()
   local scale = UIParent:GetEffectiveScale()
-  return x / scale, y / scale
+  return x / scale - ns.SteamDeck.Aside(), y / scale
 end
 
 -- "X has changed their trade offer" adds two lines to that window, and its
@@ -280,6 +280,30 @@ local function showAccept()
   light(READY)
   glow:SetSize(ACCEPT_WIDTH + MARGIN, ACCEPT_HEIGHT + MARGIN)
   glow:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+end
+
+-- Steam Deck: an A next to Accept once the pointer really is on it. That window
+-- cannot show one itself.
+local badge
+function TradeGuide:Ready(shown)
+  if not shown then
+    if badge then badge:Hide() end
+    return
+  end
+  if not badge then
+    badge = CreateFrame("Frame", nil, UIParent)
+    badge:SetFrameStrata("TOOLTIP")
+    badge:EnableMouse(false)
+    badge:SetSize(30, 30)
+    ns.UI.Dot(badge, 30, "ARTWORK", ns.UI.C.good):SetPoint("CENTER")
+    local letter = ns.UI.Title(badge, 20, ns.UI.C.ground, "CENTER")
+    letter:SetPoint("CENTER")
+    letter:SetText("A")
+  end
+  local x, y = spot()
+  badge:ClearAllPoints()
+  badge:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", x - ACCEPT_WIDTH / 2 - 8, y)
+  badge:Show()
 end
 
 -- What the game says ----------------------------------------------------------------

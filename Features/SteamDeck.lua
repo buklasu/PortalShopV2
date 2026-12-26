@@ -7,7 +7,8 @@ ns.SteamDeck = SteamDeck
 -- steering: the cursor goes to Trade by itself (the second press on it ends the
 -- game's countdown), then the game's own pointer comes up for Accept. That
 -- last window is Blizzard's and closed to addons, so nothing here touches it:
--- the pointer is only switched on, where you left it the last time.
+-- the pointer is only switched on, in the middle of the screen, and the whole
+-- interface moves over a little so that Accept is there too.
 -- Other confirm windows during a trade are moved under the cursor and A clicks
 -- them. Every press is your own; nothing is clicked for you.
 
@@ -20,10 +21,9 @@ local bound
 
 local loud = false            -- a trade is on, so clicks are worth a line
 
--- Only while the shop is open (or a trade begun then is still on): somebody who
--- trades you in a dungeon leaves A and your jump alone.
+-- Any trade, whoever began it, with the shop open or closed.
 local function on()
-  return ns.db and ns.db.profile.steamDeck and (loud or ns.Session:IsOpen())
+  return ns.db and ns.db.profile.steamDeck
 end
 
 local function trading()
@@ -107,6 +107,8 @@ local JOIN = "GROUP_INVITE_CONFIRMATION"
 
 local function onPopup(which, ...)
   if not on() then return end
+  -- Join requests are the shop's business only.
+  if which == JOIN and not loud and not ns.Session:IsOpen() then return end
   local popup = StaticPopup_FindVisible and StaticPopup_FindVisible(which)
   note("popup", which, trading() and "trade" or "-")
   -- After a trade, and for a join request: their request needs your Accept.
@@ -231,11 +233,47 @@ end
 -- just left of the middle. A short push of the stick to the left is all that is
 -- left to do then.
 local CENTER_TIME = 0.1
+local TRIES = 3
+
+-- The Accept window hangs from the middle of the interface, with Accept left of
+-- it, and the pointer can only be put in the middle of the screen. So the whole
+-- interface goes to the right by that much until the window is gone.
+local ASIDE = 68
+local before                  -- where the interface was
+local asideTill = 0
+
+local function putBack()
+  if not before or InCombatLockdown() then return end
+  local points = before
+  before, asideTill = nil, GetTime() + 0.3
+  UIParent:ClearAllPoints()
+  for _, point in ipairs(points) do UIParent:SetPoint(unpack(point, 1, 5)) end
+end
+
+local function moveAside()
+  if before or not ns.db.profile.acceptUnder or InCombatLockdown() then return end
+  local points = {}
+  for i = 1, UIParent:GetNumPoints() do points[i] = { UIParent:GetPoint(i) } end
+  if #points == 0 then return log("aside", "no points") end
+  before = points
+  UIParent:ClearAllPoints()
+  for _, point in ipairs(points) do
+    UIParent:SetPoint(point[1], point[2], point[3], (point[4] or 0) + ASIDE, point[5] or 0)
+  end
+  log("aside", #points .. " points", "left " .. math.floor((UIParent:GetLeft() or 0) + 0.5))
+end
+
+-- How far the interface stands from its place, for reading the mouse. A moment
+-- longer than it lasts: the last click is read right after.
+function SteamDeck.Aside()
+  return (before or GetTime() < asideTill) and ASIDE or 0
+end
 local HALF_WIDTH, HALF_HEIGHT = 54, 9
 
 local function onAccept()
   local ok, x, y = pcall(ns.TradeGuide.Spot)
   if not ok or not x then return true end
+  if before then x = x + ASIDE end
   local px, py = GetCursorPosition()
   local scale = UIParent:GetEffectiveScale()
   px, py = (px or 0) / scale, (py or 0) / scale
@@ -275,24 +313,33 @@ local function pointerOn()
     local ok, control = pcall(function() return IsGamePadCursorControlEnabled() end)
     local read, key = pcall(GetCVar, "GamePadCursorLeftClick")
     log("pointer-on", pointer(), "control " .. tostring(ok and control), "A key " .. tostring(read and key))
-    C_Timer.After(0.03, function()
+    moveAside()
+    local try
+    -- Not in the middle at the first go now and then, mostly after the trackpad.
+    function try(left)
       if not still() then return end
       local there, x, y = onAccept()
-      if there or not y then return end
+      if there or not y then return ns.TradeGuide:Ready(there and y ~= nil) end
+      if left == 0 then return end
       centre(y)
       C_Timer.After(CENTER_TIME, function()
         if not still() then return end
         letGo()
         pcall(SetCVar, "GamePadCursorCentering", "0")
         C_Timer.After(0.05, function()
-          if still() then log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y)) end
+          if not still() then return end
+          log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y))
+          try(before and left - 1 or 0)
         end)
       end)
-    end)
+    end
+    C_Timer.After(0.03, function() try(TRIES) end)
   end)
 end
 
 local function pointerOff()
+  putBack()
+  ns.TradeGuide:Ready(false)
   if not pointing then return end
   pointing = false
   log("pointer-off", pointer())
@@ -405,6 +452,22 @@ end
 function SteamDeck:Click(_, button)
   if not on() or not loud then return end
   log("click", button, pointer(), pointing and "pointer up" or "pointer down")
+  if not pointing or button ~= "LeftButton" then return end
+  -- Cancel is as far right of the middle as Accept is left of it, and the game
+  -- says nothing when it is pressed.
+  local ok, x, y = pcall(ns.TradeGuide.Spot)
+  if not ok or not x then return end
+  local px, py = GetCursorPosition()
+  local scale = UIParent:GetEffectiveScale()
+  px, py = px / scale - SteamDeck.Aside(), py / scale
+  if math.abs(px - x - ASIDE * 2) > 60 or math.abs(py - y) > 12 then return end
+  local mine = round
+  C_Timer.After(0.3, function()
+    if mine ~= round or not pointing or accepted then return end
+    log("cancel")
+    ns.TradeGuide:Again()
+    self:ConfirmGone()
+  end)
 end
 
 -- For a screenshot from the Deck: what the last trade did, in chat.

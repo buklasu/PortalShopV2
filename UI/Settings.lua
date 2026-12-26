@@ -279,7 +279,11 @@ Settings.MANA = {
 Settings.DECK = {
   {
     key = "steamDeck", text = L["Steam Deck Mode"],
-    hint = L["A trade opens: the cursor goes to Trade. Press A twice and the pointer comes up for Accept, A once more and you are done. Your portal key casts, as always. Every press is yours."],
+    hint = L["A trade opens: the cursor goes to Trade. Press A twice and the pointer comes up for Accept, A once more and you are done. Works in every trade, with the shop open or closed. Your portal key casts, as always. Every press is yours."],
+  },
+  {
+    key = "acceptUnder", text = L["Accept under the cursor"],
+    hint = L["While the game asks you to Accept a trade, the whole interface moves a little to the right, so the third A lands on Accept without the trackpad. Turn it off if it does not work for you."],
   },
   {
     key = "deckView", text = L["Deck view"],
