@@ -272,11 +272,14 @@ local function settleBoth(trade, customer, amount, value)
   end
   -- Goods only, a little more than the price: a tip, no portal bought.
   if not customer.dest and rest < ns.db.profile.price then forGoods, rest = amount, 0 end
-  ns.Supplies:Sold(name, goods, forGoods, math.min(forGoods, value), true)
+  local over = math.max(0, forGoods - value) + (customer.dest and math.max(0, rest - owed) or 0)
+  local due = ns.Supplies:Due(ns.Key(name), goods, over)
+  ns.Supplies:Sold(name, goods, forGoods, math.min(forGoods, value), true, nil, due)
   if amount <= 0 then return end
   local willPay = customer.dest and customer.paid + rest >= Customers:Price(customer)
   local tip = math.max(0, forGoods - value)
   if willPay then tip = tip + math.max(0, rest - owed) end
+  tip = math.max(0, tip - due)
   local view = willPay and setmetatable({ paid = customer.paid + rest }, { __index = customer }) or nil
   if ns.Counter.Thanks(name, goods, tip, view) then
     customer.saidThanks = true
@@ -340,14 +343,14 @@ function owedFor(trade, customer)
   if trade.name and ns.Counter.Plain(ns.Key(trade.name)) then
     -- The whole order, also what is still on its way into the trade.
     local wanted = ns.Supplies:Find(ns.Key(trade.name))
-    if wanted then value = ns.Supplies:Stacks(wanted) == 0 and 0 or math.max(value, ns.Supplies:Value(wanted)) end
+    if wanted then value = ns.Supplies:Stacks(wanted) == 0 and 0 or math.max(value, ns.Supplies:Value(wanted)) - (wanted.paid or 0) end
     if customer and not customer.dest and not customer.wantsBoth and value > 0 then return value end
     if customer then return math.max(0, ns.Customers:Owed(customer)) + value end
   end
   if customer then return ns.Customers:Owed(customer) + value end
   if value > 0 then return value end
   local order = ns.Supplies:Find(ns.Key(trade.name))
-  if order then return ns.Supplies:Value(order) end
+  if order then return math.max(0, ns.Supplies:Value(order) - (order.paid or 0)) end
   return Customers:Price({})
 end
 
@@ -368,7 +371,6 @@ function Trade:Underpaid(gone)
   local customer, order = Customers:Find(key), ns.Supplies:Find(key)
   if not customer and not order then return false end
   local owed = owedFor(trade, customer)
-  if not customer then owed = owed - (order.paid or 0) end
   -- With the window already gone the game says 0: the last amount seen counts.
   local offered = not gone and ns.TradeMoney() or trade.offered or 0
   if offered >= owed then return false end
@@ -430,7 +432,7 @@ function Trade:AskGold(trade)
   if (ns.TradeMoney() or trade.offered or 0) > 0 then return end
   local key = ns.Key(trade.name)
   local customer, order = Customers:Find(key), ns.Supplies:Find(key)
-  local owed = owedFor(trade, customer) - (not customer and order and order.paid or 0)
+  local owed = owedFor(trade, customer)
   local text = ns.Messages:Line("noGoldYet", { missing = ns.Money.Text(owed) }, key)
   if text then ns.Messages:Whisper(trade.name, text) end
 end
@@ -449,8 +451,32 @@ local function payLine(trade)
   local owed = owedFor(trade, customer)
   local offer = string.format(L["%s offers %s"], trade.name, ns.Money.Text(trade.offered))
   if Trade.Items(trade.goods) > 0 then offer = goodsLine(trade, customer) end
-  if trade.offered >= owed then return string.format(L["%s - enough, accept."], offer), "good" end
+  if trade.offered >= owed then
+    local order = ns.Supplies:Find(ns.Key(trade.name))
+    local missing = 0
+    if order and ns.Counter.Plain(order.key) then
+      for _, kind in ipairs(ns.Conjured.KINDS) do
+        missing = missing + math.max(0, ns.Supplies.Items(order, kind) - (trade.goods[kind] or 0))
+      end
+    end
+    missing = math.ceil(missing / ns.Conjured.STACK)
+    if missing > 0 then
+      return string.format(missing == 1 and L["%s - paid, but %d stack is not in yet."] or L["%s - paid, but %d stacks are not in yet."], offer, missing), "warn"
+    end
+    return string.format(L["%s - enough, accept."], offer), "good"
+  end
   return string.format(L["%s - %s short."], offer, ns.Money.Text(owed - trade.offered)), "bad"
+end
+
+-- A trade is open, or was a moment ago.
+local openedAt = -100
+function Trade:Lately(seconds)
+  if TradeFrame and TradeFrame:IsShown() then return true end
+  return GetTime() - openedAt < seconds
+end
+
+function Trade:SawClose()
+  openedAt = GetTime()
 end
 
 function Trade:Line()
@@ -499,6 +525,9 @@ function Trade:OnEnable()
   self:RegisterEvent("TRADE_REQUEST_CANCEL", "Close")
   self:RegisterEvent("UI_INFO_MESSAGE")
   pcall(self.RegisterEvent, self, "SECURE_TRANSFER_CANCEL", "SmallCancel")
-  if TradeFrame and TradeFrame.HookScript then TradeFrame:HookScript("OnHide", windowGone) end
+  if TradeFrame and TradeFrame.HookScript then
+    TradeFrame:HookScript("OnHide", function() Trade:SawClose() end)
+    TradeFrame:HookScript("OnHide", windowGone)
+  end
   self:RegisterEvent("UI_ERROR_MESSAGE")
 end

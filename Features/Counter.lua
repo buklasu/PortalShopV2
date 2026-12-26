@@ -651,7 +651,7 @@ local HOW_TRADE = { "how do i trade", "how to trade", "how trade", "how do we tr
   "can i come", "do i come", "should i come", "trade where", "where trade", "how do i buy", "how do i get it" }
 local WAIT = { "^%s*brb", "%f[%a]sec%f[%A]", "%f[%a]secs%f[%A]", "%f[%a]min%f[%A]", "%f[%a]mins%f[%A]", "one moment", "a moment",
   "hold on", "gimme a", "give me a", "hang on", "%f[%a]wait%f[%A]", "chwila", "chwile", "moment%s*$" }
-local PRICEY = { "pricey", "pricy", "expensive", "expansive", "too? much", "bit much", "too? steep", "crazy", "too? high", "that'?s a lot", "thats a lot", "za drogo", "overpriced" }
+local PRICEY = { "pricey", "pricy", "expensive", "expansive", "too? much", "bit much", "too? steep", "crazy", "too? high", "that'?s a ?lot", "thats a ?lot", "a ?lot of money", "a ?lot money", "a ?lot of gold", "a ?lot for me", "cant afford", "can'?t afford", "za drogo", "overpriced" }
 local NOPE = { "nvm", "never ?mind", "got it already", "already got", "already have", "got one", "got some", "got now", "got it now", "nwm", "change of plan", "changed? .-plan", "change to plan", "plans? changed", "not any ?more",
   "no longer", "got a port", "got port", "got portal", "got a mage", "already ported", "someone else", "dont want", "don't want", "all good", "^%s*i?'?m good", "changed? city", "no thx", "no thanks",
   "no ty", "no thank", "^%s*no%s*$", "^%s*nah", "^%s*nope", "don'?t need", "no need", "next time", "not now", "changed my mind",
@@ -934,7 +934,7 @@ function Counter:Listen(msg)
     say(msg.sender, isGrouped(key) and order and "groupedGoods" or "howTrade")
     return hears(msg, L["asked how to trade"])
   end
-  if has(text, WAIT) and not names and not parsed.dest and not has(text, HOW_LONG) then
+  if has(text, WAIT) and not has(text, PRICEY) and not names and not parsed.dest and not has(text, HOW_LONG) then
     say(msg.sender, "noRush")
     return hears(msg, L["asked for a moment"])
   end
@@ -958,6 +958,7 @@ function Counter:Listen(msg)
   if has(text, PRICEY) and not tradingWith(key) and not (string.find(text, "crazy", 1, true) and goldIn(text) == 0 and not string.find(text, "price", 1, true)) then
     say(msg.sender, "tooPricey")
     forget(key, L["too expensive, dropped"])
+    note(key).refused = GetTime()
     return hears(msg, L["too expensive for them"])
   end
   -- One of the two is enough after all.
@@ -1097,6 +1098,17 @@ function Counter.Thanks(name, got, tip, customer)
   return false
 end
 
+-- Paid for more than you gave: it is not a tip, the rest is still to come.
+function Counter.StillDue(name, order)
+  say(name, "stillDue", { short = goodsShort(order) }, true)
+end
+
+-- They said it is too much not long ago: talk about free water is no request.
+function Counter.Refused(key)
+  local n = notes[key]
+  return n ~= nil and recent(n.refused, 600)
+end
+
 function Counter.Bought(key)
   note(key).bought = GetTime()
 end
@@ -1180,6 +1192,8 @@ local function queue(now)
   local first = list[1]
   if first and first.toldMoment and not first.toldReady then
     first.toldReady, first.toldTrade = true, true
+    -- "Trade me 50s" has only just gone out: that is the same thing.
+    if recent(first.askedTrade, 15) then return end
     local order = ns.Supplies:Find(first.key)
     say(first.name, "readyNow", { owed = money(ns.Customers:Owed(first) + (order and ns.Supplies:Value(order) or 0)) })
   end
@@ -1197,7 +1211,7 @@ local function remind(customer, now)
   if customer.status == "joined" and customer.dest and not customer.toldTrade and waited >= NO_TRADE_AFTER
     and not ns.Customers:HasPaid(customer) and not tradingWith(customer.key) and not customer.with and not customer.withAsked
     and ns.CanSee(customer.unit) then
-    customer.toldTrade = true
+    customer.toldTrade, customer.askedTrade = true, now
     local order = ns.Supplies:Find(customer.key)
     local owed = ns.Customers:Owed(customer) + (order and ns.Supplies:Value(order) or 0)
     say(customer.name, "tradeMe", { owed = money(owed) })
@@ -1213,7 +1227,7 @@ local wasIn = {}
 -- Left your group without buying: they changed their mind, nothing is said.
 local function resigned(now)
   for _, order in ipairs({ unpack(ns.Supplies:All()) }) do
-    if not order.demo and not ns.Customers:Find(order.key) then
+    if not order.demo and (order.paid or 0) <= 0 and not ns.Customers:Find(order.key) then
       if ns.Group:Has(order.key) then
         wasIn[order.key] = now
       elseif wasIn[order.key] and now - wasIn[order.key] > 6 and not tradingWith(order.key) then

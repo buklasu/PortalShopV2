@@ -323,6 +323,10 @@ local function wantsItFree(msg)
   if Customers:Find(msg.key) or ns.Supplies:Find(msg.key) or msg.class == "MAGE" then return false end
   local parsed = Parser.Parse(msg.text)
   if not (parsed.portal or parsed.dest or parsed.supply) or ns.Leads.IgnoredBy(msg.text) then return false end
+  if parsed.free and ns.Counter.Refused(msg.key) then
+    log("whisper", msg.sender, msg.text, L["said no before, left alone"])
+    return true
+  end
   local told = ns.Leads.TellNotFree(parsed, msg, "whisper")
   if told then ns.Counter.ToldPrice(msg.key, parsed.supply) end
   return told

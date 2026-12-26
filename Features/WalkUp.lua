@@ -293,6 +293,10 @@ local function read(text)
   plain = string.gsub(plain, "%f[%w]%d+%s*[gs]%f[%A]", " ")
   plain = string.gsub(plain, "%f[%w]%d+%s*silver", " ")
   plain = string.gsub(plain, "%f[%w]%d+%s*gold", " ")
+  -- "wait a sec", "a lot": no amount in it.
+  for _, after in ipairs({ "sec", "min", "moment", "bit", "while", "lot", "second" }) do
+    plain = string.gsub(plain, "%f[%a]a " .. after, " ")
+  end
   for word in string.gmatch(plain, "[%w]+") do words[#words + 1] = word end
   local said = { kinds = 0 }
   -- "2 water 1 food" puts the number first, "water 2 food 1" after: the first

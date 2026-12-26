@@ -102,6 +102,7 @@ local function bindPad(button)
 end
 
 local JOIN = "GROUP_INVITE_CONFIRMATION"
+local pointingNow, backToTrade
 
 local function onPopup(which, ...)
   if not on() then return end
@@ -113,7 +114,14 @@ local function onPopup(which, ...)
   if not popup or not (trading() or which == JOIN) then return end
   -- A trade is three presses of A and nothing gets in between: someone asking
   -- to join waits until it is over (see TradeClosed).
-  if which == JOIN and TradeFrame and TradeFrame:IsShown() then return note("popup-waits", which) end
+  if which == JOIN and TradeFrame and TradeFrame:IsShown() then
+    -- ConsolePort goes to any new window by itself: back to Trade.
+    if not pointingNow() then
+      C_Timer.After(0.1, function() backToTrade() end)
+      C_Timer.After(0.4, function() backToTrade() end)
+    end
+    return note("popup-waits", which)
+  end
   local button = okButton(popup)
   if not button then return end
   local ok, err = pcall(underCursor, popup, button)
@@ -202,6 +210,15 @@ local function toTrade(first)
   end
   SetOverrideBindingClick(clicker, true, PAD_KEY, button:GetName(), "LeftButton")
   log("to-trade", "own binding")
+end
+
+function pointingNow()
+  return pointing
+end
+
+function backToTrade()
+  if pointing or accepted or presses > 0 or not (TradeFrame and TradeFrame:IsShown()) then return end
+  toTrade(true)
 end
 
 local function saved()
@@ -501,6 +518,12 @@ local function pointerOn()
     -- Not in the middle at the first go now and then, mostly after the trackpad.
     function try(left)
       if not still() then return end
+      -- A is still down on something: moving the pointer now would drag it along
+      -- (the trade window went down the screen that way).
+      if IsMouseButtonDown and IsMouseButtonDown("LeftButton") then
+        C_Timer.After(0.05, function() try(left) end)
+        return
+      end
       local there, x, y = onAccept()
       if there or not y then return ns.TradeGuide:Ready(there and y ~= nil) end
       if left == 0 then return end

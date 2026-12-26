@@ -287,11 +287,27 @@ function Supplies.LastKind(key)
   return lastKind[key]
 end
 
-function Supplies:Sold(name, goods, gold, value, withPortal, quiet)
+-- They paid for more stacks than went into the trade: how much of the gold is
+-- for those still to come.
+function Supplies:Due(key, goods, over)
+  local order = byKey[key]
+  if not order or order.later or not ns.Counter.Plain(key) then return 0 end
+  local left = 0
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    left = left + math.max(0, Supplies.Items(order, kind) - (goods[kind] or 0))
+  end
+  local worth = ns.Conjured.Value(left, self:Price(key))
+  if worth <= 0 or over < math.min(worth, self:Price(key)) then return 0 end
+  return math.min(worth, over)
+end
+
+function Supplies:Sold(name, goods, gold, value, withPortal, quiet, due)
   local key = ns.Key(name)
   if gold > 0 then ns.Session:RecordSupply(gold, value, goods) end
   lastKind[key] = (goods.food or 0) > (goods.water or 0) and "food" or "water"
   local order = byKey[key]
+  due = due or not withPortal and self:Due(key, goods, gold - value) or 0
+  if order then order.paid = nil end
   -- Shows up in Conversations, so the pill turns to Paid after the trade.
   if gold >= value and (gold > 0 or value == 0) then paidFor[key] = true end
   if not withPortal and gold >= value then
@@ -301,12 +317,20 @@ function Supplies:Sold(name, goods, gold, value, withPortal, quiet)
   end
   local plain = ns.Counter.Plain(key)
   if plain and not withPortal and gold >= value then
-    if quiet then ns.Counter.Bought(key) else ns.Counter.Thanks(name, goods, gold - value) end
+    if quiet then ns.Counter.Bought(key) else ns.Counter.Thanks(name, goods, gold - value - due) end
   end
   if order then
     local later = order.later
     order.later = nil
     self:Deliver(order, goods)
+    if due > 0 and byKey[key] then
+      order.paid = due
+      order.talked, order.agreed, order.phase, order.askKind = true, true, nil, nil
+      order.sure = { water = (order.water or 0) > 0 or nil, food = (order.food or 0) > 0 or nil }
+      order.confirmed = { mark = "", water = order.water or 0, food = order.food or 0 }
+      ns.Log.Add("trade", name, "", L["got less than they paid for, the rest is still to come"])
+      ns.Counter.StillDue(name, order)
+    end
     if not withPortal and gold >= value and not plain then
       ns.Messages:Reply(delivered(order, goods), "supplyThanks", 30)
     end

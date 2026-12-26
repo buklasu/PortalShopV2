@@ -496,7 +496,13 @@ local function buildRow(index)
   row.dest:SetPoint("LEFT", 9, 0)
   row.dest.icon = UI.CircleIcon(row.dest, ROW_ICON)
   row.dest.icon:SetPoint("CENTER")
-  row.dest:SetScript("OnClick", function() if row.customer then Customers:CycleDest(row.customer) end end)
+  row.dest:SetScript("OnClick", function()
+    local customer = row.customer
+    -- A click meant for the trade lands here when that window goes away.
+    if not customer or customer.status == "ported" or ns.Trade:Lately(2) then return end
+    ns.Log.Add("group", customer.name, "", L["you changed their city"])
+    Customers:CycleDest(customer)
+  end)
   UI.Tooltip(row.dest, L["City"], L["Click to change the city for this customer."])
   row.name = UI.Title(row, 15, C.text)
   row.name:SetPoint("TOPLEFT", row.dest, "TOPRIGHT", 7, -1)
