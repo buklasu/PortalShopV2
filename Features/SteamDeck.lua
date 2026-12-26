@@ -283,6 +283,21 @@ end
 local GAMES = { "Minimap", "MinimapCluster", "MicroButtonAndBagsBar", "BuffBarCooldownViewer", "PlayerFrame", "PartyFrame",
   "CompactPartyFrame", "TargetFrame", "FocusFrame", "BuffFrame", "DebuffFrame", "UIErrorsFrame" }
 
+-- Everything on the screen that may hang on the interface, also what sits a few
+-- frames deep: EllesmereUI keeps the player's own frame inside two invisible
+-- ones. The game's own windows are not looked into.
+local DEEP = 4
+local function walk(found, parent, depth)
+  for _, frame in ipairs({ parent:GetChildren() }) do
+    pcall(function()
+      if frame.IsForbidden and frame:IsForbidden() or not frame:IsShown() then return end
+      found[#found + 1] = frame
+      if depth < DEEP and theirs(frame) and not frame.portalShopAccept then walk(found, frame, depth + 1) end
+    end)
+  end
+  return found
+end
+
 local function holdOne(frame, screen, sure)
   if frame.IsForbidden and frame:IsForbidden() then return end
   if frame.portalShopAccept or not frame:IsShown() or not (sure or theirs(frame)) then return end
@@ -302,7 +317,15 @@ local places = {}
 local function remember()
   places = {}
   pcall(function()
-    local list = { UIParent:GetChildren() }
+    local list = {}
+    for _, frame in ipairs(walk({}, UIParent, 1)) do
+      local ok, top = pcall(function()
+        if frame:GetParent() == UIParent then return true end
+        for i = 1, frame:GetNumPoints() do if select(2, frame:GetPoint(i)) == UIParent then return true end end
+        return false
+      end)
+      if ok and top then list[#list + 1] = frame end
+    end
     for _, name in ipairs(GAMES) do list[#list + 1] = _G[name] end
     for _, frame in ipairs(list) do
       pcall(function()
@@ -334,7 +357,7 @@ local function holdOthers()
   held = {}
   if not wider then return end
   local screen, failed = UIParent:GetEffectiveScale(), 0
-  for _, frame in ipairs({ UIParent:GetChildren() }) do
+  for _, frame in ipairs(walk({}, UIParent, 1)) do
     if not pcall(holdOne, frame, screen) then failed = failed + 1 end
   end
   for _, name in ipairs(GAMES) do
