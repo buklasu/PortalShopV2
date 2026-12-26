@@ -171,7 +171,7 @@ local RECENT = 180
 
 local function current(talk)
   local key = talk.key
-  if talk.pinned or key == selected or talk.waiting or (talk.unread or 0) > 0 then return true end
+  if talk.pinned or key == selected then return true end
   if Customers:Find(key) then return true end
   local order = ns.Supplies:Find(key)
   if order and not order.hidden then return true end
@@ -428,6 +428,40 @@ end
 -- The microphone: lit while your voice goes to the one who is open here.
 local voiceLine = false
 local VOICE_LINE = 24
+
+-- What you write is always all there: the box grows upwards with it, and on the
+-- Deck the whole panel does.
+local extra, measure = 0, nil
+
+local function placeChat()
+  local open = field:IsShown()
+  local bottom = open and BOTTOM + extra + (voiceLine and VOICE_LINE or 0) or ns.small and PAD or BOTTOM
+  history:SetPoint("BOTTOMLEFT", CHAT_X, bottom)
+  panel.voice:SetPoint("BOTTOMLEFT", CHAT_X + 2, BOTTOM + extra)
+  if ns.small then panel:SetHeight(DECK_HEIGHT + (open and extra or 0)) end
+end
+
+local function fitField()
+  if not measure then
+    measure = field:CreateFontString(nil, "OVERLAY")
+    measure:SetWordWrap(true)
+    measure:SetNonSpaceWrap(true)
+    measure:SetJustifyH("LEFT")
+    measure:SetAlpha(0)
+    measure:SetPoint("TOPLEFT")
+  end
+  local font, size, flags = field:GetFont()
+  if font then measure:SetFont(font, size, flags or "") end
+  -- A little narrower than the box, so it never needs one line more than this.
+  measure:SetWidth(CHAT_WIDTH - 66 - 26)
+  measure:SetText(field:GetText() or "")
+  local gap = 14
+  local height = math.max(INPUT_HEIGHT, math.ceil(measure:GetStringHeight() or 0) + gap)
+  if height - INPUT_HEIGHT == extra then return end
+  extra = height - INPUT_HEIGHT
+  field:SetHeight(height)
+  placeChat()
+end
 function TalkPanel.PaintVoice(talk)
   if not panel or not panel.mic then return end
   if talk == nil then talk = selected and ns.Talk.Get(selected) end
@@ -441,11 +475,7 @@ function TalkPanel.PaintVoice(talk)
   if on == voiceLine then return end
   voiceLine = on
   panel.voice:SetShown(on)
-  if on then
-    history:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM + VOICE_LINE)
-  elseif not ns.small then
-    history:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM)
-  end
+  placeChat()
 end
 
 function TalkPanel.Field()
@@ -493,9 +523,9 @@ local function showTalk(talk)
     panel.back:SetShown(picked ~= nil)
     panel.now:SetShown(picked == nil and talk ~= nil and not TalkPanel.past)
     TalkPanel.DeckPast(talk)
-    history:SetPoint("BOTTOMLEFT", CHAT_X, writing and BOTTOM + (voice and 24 or 0) or PAD)
   end
   TalkPanel.PaintVoice(talk)
+  placeChat()
   if not talk then
     history.child:SetHeight(1)
     return
@@ -1011,6 +1041,16 @@ local function buildInput()
   field = UI.Field(panel, CHAT_WIDTH - 66, INPUT_HEIGHT)
   field:SetPoint("BOTTOMLEFT", CHAT_X, PAD + QUICK_HEIGHT + 6)
   field:SetMaxLetters(250)
+  field:SetMultiLine(true)
+  field:SetTextInsets(10, 10, ns.small and 6 or 5, 4)
+  field:HookScript("OnTextChanged", function(self)
+    local text = self:GetText() or ""
+    if string.find(text, "\n", 1, true) then
+      self:SetText((string.gsub(text, "\n", " ")))
+      return
+    end
+    fitField()
+  end)
   field:SetScript("OnEnterPressed", sendTyped)
   field:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   local send = UI.Button(panel, UI.Upper(L["Send"]), 60, INPUT_HEIGHT, C.accent, C.ground)
