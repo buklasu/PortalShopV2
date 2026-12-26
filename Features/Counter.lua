@@ -466,7 +466,17 @@ local function portalText(customer, grouped)
     if again then return say(customer.name, "stillGroupedPortal") end
     return say(customer.name, customer.source == "channel" and not customer.replied and "groupedPortalHi" or "groupedPortal")
   end
+  local bid = customer.bid
+  customer.bid = nil
+  if bid and bid < ns.Customers:Price(customer) then return say(customer.name, "portalFixed") end
   ns.Messages:Reply(customer, "quote", 30)
+end
+
+-- "TB 40s ok?": less than it costs, so the answer does not start with "Sure!".
+-- "in 30s" is a time.
+function Counter.Bid(customer, text)
+  local gold = goldIn((string.gsub(lowered(text), "%f[%a]in %d+ ?s%f[%A]", "")))
+  customer.bid = gold > 0 and gold or nil
 end
 
 -- "uc pls": the price, once it is known whether they can be invited.
@@ -484,6 +494,10 @@ local function askBoth(customer, order, opts)
   local askWater, askFood = unsure(order)
   order.askKind = askWater and askFood and "both" or askWater and "water" or "food"
   local kinds = askWater and askFood and L["water and food"] or askWater and L["water"] or L["food"]
+  if ns.Customers:HasPaid(customer) then
+    say(customer.name, "paidMore", { kinds = kinds, be = askWater and askFood and L["are"] or L["is"] })
+    return
+  end
   say(customer.name, askWater and askFood and "bothAskEach" or "bothAsk", {
     lead = opts.offer and L["Hi! Portal"] or L["Sure, portal"], kinds = kinds,
     be = askWater and askFood and L["are"] or L["is"],
@@ -637,7 +651,7 @@ local HOW_TRADE = { "how do i trade", "how to trade", "how trade", "how do we tr
   "can i come", "do i come", "should i come", "trade where", "where trade", "how do i buy", "how do i get it" }
 local WAIT = { "^%s*brb", "%f[%a]sec%f[%A]", "%f[%a]secs%f[%A]", "%f[%a]min%f[%A]", "%f[%a]mins%f[%A]", "one moment", "a moment",
   "hold on", "gimme a", "give me a", "hang on", "%f[%a]wait%f[%A]", "chwila", "chwile", "moment%s*$" }
-local PRICEY = { "pricey", "pricy", "expensive", "too much", "that'?s a lot", "thats a lot", "za drogo", "overpriced", "too high" }
+local PRICEY = { "pricey", "pricy", "expensive", "expansive", "too? much", "bit much", "too? steep", "crazy", "too? high", "that'?s a lot", "thats a lot", "za drogo", "overpriced" }
 local NOPE = { "nvm", "never ?mind", "got it already", "already got", "already have", "got one", "got some", "got now", "got it now", "nwm", "change of plan", "changed? .-plan", "change to plan", "plans? changed", "not any ?more",
   "no longer", "got a port", "got port", "got portal", "got a mage", "already ported", "someone else", "dont want", "don't want", "all good", "^%s*i?'?m good", "changed? city", "no thx", "no thanks",
   "no ty", "no thank", "^%s*no%s*$", "^%s*nah", "^%s*nope", "don'?t need", "no need", "next time", "not now", "changed my mind",
@@ -929,7 +943,7 @@ function Counter:Listen(msg)
   local gold = goldIn(text)
   if has(text, ONLY_HAVE) and afford(msg, customer, order, gold) then return hears(msg, L["has less gold"]) end
   if order and order.option and takeOption(msg, order, text, read) then return hears(msg, L["food and water order"]) end
-  if has(text, HAGGLE) and (order or customer) then
+  if has(text, HAGGLE) and not string.find(text, "crazy", 1, true) and (order or customer) then
     if tradingWith(key) and ns.Trade:Haggling(key) then return hears(msg, L["asked for a lower price"]) end
     if order and not (customer and customer.dest) then
       -- "30s for 20 water?": that is the price, so yes.
@@ -941,7 +955,7 @@ function Counter:Listen(msg)
       return hears(msg, L["asked for a lower price"])
     end
   end
-  if has(text, PRICEY) and not tradingWith(key) then
+  if has(text, PRICEY) and not tradingWith(key) and not (string.find(text, "crazy", 1, true) and goldIn(text) == 0 and not string.find(text, "price", 1, true)) then
     say(msg.sender, "tooPricey")
     forget(key, L["too expensive, dropped"])
     return hears(msg, L["too expensive for them"])
@@ -1074,6 +1088,7 @@ function Counter.Thanks(name, got, tip, customer)
     more.there = customer.there or ""
     local open = ns.Portals:IsOpen(customer.dest)
     local template = open and "thanksGoodsOpen" or customer.there and "thanksGoodsWait" or "thanksGoodsNext"
+    if open then customer.toldClick = true end
     say(name, template, more, true)
     if (tip or 0) > 0 then customer.tipThanked = true end
     return true

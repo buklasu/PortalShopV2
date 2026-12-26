@@ -200,6 +200,7 @@ function Group:Block(name, reason, city, later, byAddon)
   local key = ns.Key(name)
   if not ns.db.global.blocked[key] then ns.Messages:Farewell(name) end
   ns.db.global.blocked[key] = name
+  ns.Messages:Hush(key)
   ns.Reports.Note(key, reason, city)
   if ns.Test.On() then
     -- A test block stays here and is lifted when the test ends.
@@ -443,6 +444,10 @@ local function wrongCity(customer)
   if pickUp(customer, told, placed) then return false end
   reply(customer, "wrongCity", 60)
   if ns.db.profile.autoKick then queueKick(customer) end
+  if ns.db.global.blocked[customer.key] then
+    Customers:Drop(customer)
+    return true
+  end
   ns.Notify(string.format(L["%s is in %s, not in your city."], customer.name, customer.zone), "warn", NOTICE_SECONDS)
   Customers:Drop(customer, L["in another zone, removed"])
   return true

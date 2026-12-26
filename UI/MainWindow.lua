@@ -376,6 +376,15 @@ local function rowClicked(row)
   if row.customer then
     ns.Group:Engage(row.customer)
   elseif row.order then
+    -- Told once is enough: another click only shows the conversation.
+    if row.order.offered or row.order.talked then
+      local frame = ns.TalkPanel:Frame()
+      if not (frame and frame:IsShown() and ns.TalkPanel.Selected() == row.order.key) then
+        ns.TalkPanel:Open(row.order.key, row.order.name)
+      end
+      return
+    end
+    row.order.offered = true
     ns.Messages:Reply(row.order, row.order.source == "channel" and "supplyOffer" or "supplyQuote", ORDER_RESEND)
   end
 end
@@ -461,7 +470,7 @@ local function customerHint(row)
   local parts = { saidText(customer or row.order) }
   if customer then parts[#parts + 1] = historyText(customer.key) end
   parts[#parts + 1] = customer and L["Click whispers the price and invites, if they are not in your group yet."]
-    or L["Click whispers the price again. Food and water need no invite, they just trade you."]
+    or L["Click opens the conversation. If they were not told the price yet, it whispers it. Food and water need no invite, they just trade you."]
   local reports = customer and UI.ReportLines(customer.key)
   if reports then parts[#parts + 1] = UI.Colored(L["Reported by other mages:"], C.bad) .. "\n" .. reports end
   return table.concat(parts, "\n\n")

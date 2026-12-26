@@ -165,6 +165,10 @@ local WHISPERS = {
   askFirst = { L["Sure! It's {stackPrice} per stack of 20. How many?"] },
   aboutGoods = { L["{lead} {item}, level {level}, 20 in a stack. {tail}"] },
   lowerLevel = { L["Not the level {level} one, but I can make {kind} for your level. Same price for every level, {stackPrice} a stack."] },
+  -- They named a lower price for the portal.
+  portalFixed = { L["{city} is {price}, sorry, no discounts. Invite is on the way if that's ok - trade me and I open it."] },
+  -- The portal is paid, now they want water or food.
+  paidMore = { L["Sure, {kinds} {be} {stackPrice} per stack of 20. How many stacks? Trade me before you take the portal."] },
   priceRight = { L["Yes, {stackPrice} per stack of 20. How many do you want?"] },
   noDiscount = { L["Sorry, it's {stackPrice} per stack, no discounts."] },
   affordLess = { L["Then {amount} for {sum}. Want it?"] },
@@ -323,7 +327,7 @@ local NEW_SPARE = {
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
   "groupedGoods", "groupedAny", "stillGrouped", "stillGroupedPortal", "sureGoods", "sureAgain", "firstPart", "checkGoods", "offerGoods", "offerOne", "askGoodsBoth", "askEach", "askToo", "askOffer", "askPrice", "askFirst", "aboutGoods", "lowerLevel", "noDiscount", "affordLess", "affordOne", "affordBoth", "layerSoon", "layerLeave", "layerStuck", "whereAmI", "comeToMe", "howTrade", "stuckGoods", "stuckGoodsOnly", "stuckPortal", "joinMineGoods", "joinMinePortal", "noRush", "tooPricey", "goodbye", "bot", "rude", "noSummon", "noPortal", "groupedPortal", "groupedPortalHi", "groupedShort", "partyPrice", "bothSure", "bothGrouped", "bothCity", "bothOffer", "bothAsk", "bothAskEach", "goodsBeforePortal", "justPortal", "tradeMe", "clickIt", "portalWaits", "youAreNext", "oneBefore", "someBefore", "onlyPortal", "shortBoth", "shortPortal", "shortGoods", "thanksGoods", "thanksGoodsTip", "thanksGoodsNext", "thanksGoodsOpen", "thanksGoodsWait", "wrongTold", "wrongUnseen", "wrongNoCome", "wrongNoRefund", "wrongAgain", "myMistake", "myMail", "myCome", "myHere", "myHereIn", "onBreak",
-  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "paidWhere", "arrived", "groupedAsk", "stillCity", "levelYes", "priceRight", "samePriceLevel", "tradeWater", "tradeBoth",
+  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "paidWhere", "arrived", "groupedAsk", "stillCity", "levelYes", "priceRight", "portalFixed", "paidMore", "samePriceLevel", "tradeWater", "tradeBoth",
   "shortStock", "goodsReady", "cameIn", "momentNext", "momentFew", "readyNow", "palAway", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end
@@ -668,7 +672,15 @@ function Messages:Farewell(name)
   if line and not ns.Templates.IsBlank(line) then ns.SendWhisper(ns.Templates.ChatLine(line, {}), name) end
 end
 
+-- Blocked just now: what was still waiting for them is not sent.
+function Messages:Hush(key)
+  for i = #outbox, 1, -1 do
+    if ns.Key(outbox[i].to) == key then table.remove(outbox, i) end
+  end
+end
+
 function Messages:Reply(customer, template, window)
+  if ns.db.global.blocked[customer.key] then return end
   template = ns.Help.NoNeedToAsk(customer, template)
   if not ns.Session:IsOpen() or self:Quiet() or not self:IsOn(template) then return end
   local id = customer.key .. ":" .. template

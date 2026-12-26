@@ -234,6 +234,7 @@ local function portalWhisper(customer, parsed, msg)
   if back and back.dest and #wanted == 0 then customer.dest = back.dest end
   if pickup then ns.Pickup:Mark(customer, place, origin) end
   customer.replied = true
+  ns.Counter.Bid(customer, msg.text)
   if fresh then customer.party = Chat.PartySize(msg.text) end
   local before = customer.dest
   local outcome

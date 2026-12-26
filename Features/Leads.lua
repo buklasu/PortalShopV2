@@ -102,6 +102,7 @@ local function take(request)
   customer.said, customer.saidIn = message, request.where
   if request.pickup then ns.Pickup:Mark(customer, request.place, request.origin) end
   customer.dest = request.dest or customer.dest
+  ns.Counter.Bid(customer, message)
   local order
   if request.supply and ns.Supplies:On() then order = ns.Supplies:Add(sender, "channel", request.class, request.supply) end
   if order and customer.dest and not request.pickup and ns.Counter.Plain(key) and ns.db.profile.autoOffer then
