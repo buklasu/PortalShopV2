@@ -1080,7 +1080,7 @@ end
 local function buildHeader()
   if ns.small then return buildDeckHeader() end
   header = {}
-  local title = UI.Title(frame, 19, C.text)
+  local title = UI.Title(frame, 19, UI.HeadColor())
   title:SetPoint("TOPLEFT", PAD + 8, -15)
   title:SetText("PORTALSHOP")
   header.state = UI.Title(frame, 10, C.dim)

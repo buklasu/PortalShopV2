@@ -512,7 +512,7 @@ end
 
 function UI.Header(frame, text, onClose, options)
   options = options or {}
-  local title = UI.Title(frame, options.size or 18, C.text)
+  local title = UI.Title(frame, options.size or 18, UI.HeadColor())
   title:SetPoint("TOPLEFT", options.left or 16, options.top or HEADER_TITLE_Y)
   title:SetText(UI.Upper(text))
   if options.kicker then

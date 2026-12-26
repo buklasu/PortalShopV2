@@ -26,6 +26,7 @@ ns.SYNC_CHANNEL = "PortalShopV2Sync"
 
 function PortalShop:OnInitialize()
   ns.db = ns.Database.Open()
+  ns.UI.Dress()
 end
 
 function PortalShop:OnEnable()

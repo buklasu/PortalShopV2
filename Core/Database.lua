@@ -24,6 +24,7 @@ local DEFAULTS = {
     acceptUnder = true,
     acceptStill = true,
     deckView = false,
+    classicLook = true,
     onTop = true,
     peekKey = true,
     tradeGuide = true,

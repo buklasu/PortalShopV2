@@ -119,6 +119,7 @@ Features\Trace.lua
 
 UI\Theme.lua
 UI\Widgets.lua
+UI\Classic.lua
 UI\Secure.lua
 UI\CastButton.lua
 UI\ManaBar.lua

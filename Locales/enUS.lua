@@ -1569,3 +1569,5 @@ L["No mail"] = true
 L["Leaves them blocked."] = true
 L["Unblocks and whispers a sorry now. No letter."] = true
 L["Nobody to check. Whoever the addon blocks over a portal lands here."] = true
+L["Classic look"] = true
+L["Grey stone, a bronze frame with rivets and red buttons, like the game's own windows. Off: the plain dark look. Turning it on or off reloads the game's interface."] = true

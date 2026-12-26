@@ -99,7 +99,7 @@ local function buildNavs()
 end
 
 local function buildBrand()
-  local name = UI.Title(side, 21, C.text)
+  local name = UI.Title(side, 21, UI.HeadColor())
   name:SetPoint("TOPLEFT", 16, -18)
   name:SetText("PORTALSHOP")
   for i = 1, ICONS_MAX do

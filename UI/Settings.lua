@@ -294,6 +294,14 @@ Settings.DECK = {
     end,
   },
   {
+    key = "classicLook", text = L["Classic look"],
+    hint = L["Grey stone, a bronze frame with rivets and red buttons, like the game's own windows. Off: the plain dark look. Turning it on or off reloads the game's interface."],
+    set = function(on)
+      profile().classicLook = on
+      ReloadUI()
+    end,
+  },
+  {
     key = "onTop", text = L["Always on top"],
     hint = L["With Steam Deck Mode or the small window: PortalShop is above your action bars, chat and other addons, with a solid background. The trade and Accept windows stay above it. Turning it on or off reloads the game's interface."],
     set = function(on)

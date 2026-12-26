@@ -1601,7 +1601,7 @@ local function build()
   end
   panel:EnableMouse(true)
   UI.Window(panel)
-  local title = UI.Title(panel, 17, C.text)
+  local title = UI.Title(panel, 17, UI.HeadColor())
   title:SetPoint("TOPLEFT", PAD + 6, -16)
   title:SetText(UI.Upper(L["Conversations"]))
   local close = UI.Close(panel, function() TalkPanel:Toggle(false) end)
