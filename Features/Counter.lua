@@ -932,6 +932,11 @@ function Counter:Listen(msg)
   if has(text, HAGGLE) and (order or customer) then
     if tradingWith(key) and ns.Trade:Haggling(key) then return hears(msg, L["asked for a lower price"]) end
     if order and not (customer and customer.dest) then
+      -- "30s for 20 water?": that is the price, so yes.
+      if gold == each() then
+        say(msg.sender, "priceRight")
+        return hears(msg, L["asked if that is the price"])
+      end
       say(msg.sender, (order.level or order.levels and next(order.levels)) and "samePriceLevel" or "noDiscount")
       return hears(msg, L["asked for a lower price"])
     end

@@ -92,6 +92,7 @@ local LFG = set({ "tank", "heal", "heals", "healer", "healers", "dps", "lfm", "l
 local LEVEL_WORD = set({ "lvl", "lv", "level", "l" })
 local TOP = set({ "top", "best", "highest", "max" })
 local STACK_WORD = set({ "stack", "stacks", "stax" })
+local BEFORE_KIND = set({ "mage", "mages", "conjured", "conj", "conjure", "magic" })
 local RANK_LEVEL = { [15] = true, [25] = true, [35] = true, [45] = true, [55] = true }
 local JOINED = {
   { " thunder bluff ", " thunderbluff " },
@@ -253,6 +254,8 @@ local function classify(words, i)
   if count then return "amount", math.min(count, ns.TRADE_SLOTS), 0 end
   count = tonumber(word)
   if count and RANK_LEVEL[count] and kindOf(after) then return "level", count, 0 end
+  -- "55 mage water": the level, not 55 pieces.
+  if count and RANK_LEVEL[count] and BEFORE_KIND[after] and kindOf(words[i + 2]) then return "level", count, 1 end
   if count and STACK_WORD[after] then return "amount", math.min(count, ns.TRADE_SLOTS), 1 end
   if count and RANK_LEVEL[count] and kindOf(words[i - 1]) then return "level", count, 0 end
   if count and count <= ns.Conjured.MAX_LEVEL and LEVEL_WORD[after] and not tonumber(words[i + 2]) then

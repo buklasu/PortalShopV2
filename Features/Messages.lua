@@ -165,6 +165,7 @@ local WHISPERS = {
   askFirst = { L["Sure! It's {stackPrice} per stack of 20. How many?"] },
   aboutGoods = { L["{lead} {item}, level {level}, 20 in a stack. {tail}"] },
   lowerLevel = { L["Not the level {level} one, but I can make {kind} for your level. Same price for every level, {stackPrice} a stack."] },
+  priceRight = { L["Yes, {stackPrice} per stack of 20. How many do you want?"] },
   noDiscount = { L["Sorry, it's {stackPrice} per stack, no discounts."] },
   affordLess = { L["Then {amount} for {sum}. Want it?"] },
   affordOne = { L["No problem, for {gold}: 1 water or 1 food?"] },
@@ -322,7 +323,7 @@ local NEW_SPARE = {
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
   "groupedGoods", "groupedAny", "stillGrouped", "stillGroupedPortal", "sureGoods", "sureAgain", "firstPart", "checkGoods", "offerGoods", "offerOne", "askGoodsBoth", "askEach", "askToo", "askOffer", "askPrice", "askFirst", "aboutGoods", "lowerLevel", "noDiscount", "affordLess", "affordOne", "affordBoth", "layerSoon", "layerLeave", "layerStuck", "whereAmI", "comeToMe", "howTrade", "stuckGoods", "stuckGoodsOnly", "stuckPortal", "joinMineGoods", "joinMinePortal", "noRush", "tooPricey", "goodbye", "bot", "rude", "noSummon", "noPortal", "groupedPortal", "groupedPortalHi", "groupedShort", "partyPrice", "bothSure", "bothGrouped", "bothCity", "bothOffer", "bothAsk", "bothAskEach", "goodsBeforePortal", "justPortal", "tradeMe", "clickIt", "portalWaits", "youAreNext", "oneBefore", "someBefore", "onlyPortal", "shortBoth", "shortPortal", "shortGoods", "thanksGoods", "thanksGoodsTip", "thanksGoodsNext", "thanksGoodsOpen", "thanksGoodsWait", "wrongTold", "wrongUnseen", "wrongNoCome", "wrongNoRefund", "wrongAgain", "myMistake", "myMail", "myCome", "myHere", "myHereIn", "onBreak",
-  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "paidWhere", "arrived", "groupedAsk", "stillCity", "levelYes", "samePriceLevel", "tradeWater", "tradeBoth",
+  "whereSpot", "whereCity", "stillLooking", "ownParty", "ownPartyPortal", "ownPartyCity", "noLeader", "withWho", "payAll", "paidPlaces", "friendPaid", "mapPin", "portalAgain", "paidRight", "paidWhere", "arrived", "groupedAsk", "stillCity", "levelYes", "priceRight", "samePriceLevel", "tradeWater", "tradeBoth",
   "shortStock", "goodsReady", "cameIn", "momentNext", "momentFew", "readyNow", "palAway", "wrongPortal", "wrongPortalMaybe", "samePrice", "waitPortal", "openTwo", "noGoldYet", "dealNo", "twoPortals", "noGems", "addonSorry",
 }
 for _, key in ipairs(NEW_SPARE) do SPARE[key] = true end

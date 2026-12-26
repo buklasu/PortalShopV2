@@ -1526,3 +1526,6 @@ L["Clears what you wrote to them and did not send."] = true
 L["Sending in %.1f s   X send   B delete   Y fix"] = true
 L["Hold %s and say the last word again   X send"] = true
 L["X send   B delete   Y fix"] = true
+
+L["asked if that is the price"] = true
+L["Yes, {stackPrice} per stack of 20. How many do you want?"] = true
