@@ -196,7 +196,62 @@ local function usualSpot()
   return place[1], place[2]
 end
 
+-- Exactly as the game lays that window out (Blizzard_SecureTransferUI): in the
+-- middle, as high as its texts, Accept 27 from the bottom. The same texts in the
+-- same fonts and width are measured here. "Changed their trade offer" alone is
+-- three lines on the Deck and pushed Accept from under the pointer.
+local WINDOW, GAP, TEXT_WIDTH, ACCEPT_UP = 92, 8, 320, 27
+local rulers = {}
+
+local function tall(font, text)
+  local ruler = rulers[font]
+  if not ruler then
+    local holder = CreateFrame("Frame", nil, UIParent)
+    holder:SetSize(TEXT_WIDTH, 10)
+    holder:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -100, 100)
+    ruler = holder:CreateFontString(nil, "ARTWORK", font)
+    ruler:SetWidth(TEXT_WIDTH)
+    ruler:SetPoint("TOP")
+    rulers[font] = ruler
+  end
+  ruler:SetText(text)
+  return ruler:GetStringHeight()
+end
+
+local function warned()
+  if C_TradeInfo and C_TradeInfo.ShouldShowTradeOfferWarning then return C_TradeInfo.ShouldShowTradeOfferWarning() == true end
+  local icon = TradeFrameTradeButton and TradeFrameTradeButton.WarningIcon
+  return icon ~= nil and icon:IsShown() == true
+end
+
+local lastMeasure
+local function measured()
+  if not profile().steamDeck or not TRADE_ACCEPT_CONFIRMATION or not TRADE_WARNING_CHANGED_OFFER or not TRADE_RMT_WARNING then
+    return nil
+  end
+  local changed, gold = warned(), (GetTargetTradeMoney and GetTargetTradeMoney() or 0) > 0
+  local high = WINDOW + tall("GameFontHighlight", TRADE_ACCEPT_CONFIRMATION)
+  if changed then
+    local who = GetUnitName and GetUnitName("NPC") or UnitName("NPC")
+    if not who or ns.IsSecret(who) then
+      local trade = ns.Trade:Current()
+      who = trade and trade.name or PLAYER or ""
+    end
+    high = high + GAP + tall("GameFontRed", string.format(TRADE_WARNING_CHANGED_OFFER, who))
+  end
+  if gold then high = high + GAP + tall("GameFontNormal", TRADE_RMT_WARNING) end
+  if high < 100 or high > 500 then return nil end
+  local line = math.floor(high) .. (changed and " changed" or "") .. (gold and " gold" or "")
+  if line ~= lastMeasure then
+    lastMeasure = line
+    note("window", line)
+  end
+  return UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE, UIParent:GetHeight() / 2 - high / 2 + ACCEPT_UP
+end
+
 local function spot()
+  local ok, exactX, exactY = pcall(measured)
+  if ok and exactX then return exactX, exactY end
   local x, y = usualSpot()
   if offerChanged() then y = y - CHANGED_DOWN end
   return x, y
