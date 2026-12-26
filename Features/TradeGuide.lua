@@ -39,6 +39,7 @@ end
 local function build()
   glow = CreateFrame("Frame", nil, UIParent)
   glow:SetFrameStrata("TOOLTIP")
+  glow.portalShopAccept = true
   glow:EnableMouse(false)
   glow.sides = {}
   for i = 1, 4 do glow.sides[i] = glow:CreateTexture(nil, "OVERLAY") end
@@ -293,6 +294,7 @@ function TradeGuide:Ready(shown)
   if not badge then
     badge = CreateFrame("Frame", nil, UIParent)
     badge:SetFrameStrata("TOOLTIP")
+    badge.portalShopAccept = true
     badge:EnableMouse(false)
     badge:SetSize(30, 30)
     -- The same picture ConsolePort puts on the Trade button.

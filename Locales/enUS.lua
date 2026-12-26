@@ -1529,3 +1529,6 @@ L["X send   B delete   Y fix"] = true
 
 L["asked if that is the price"] = true
 L["Yes, {stackPrice} per stack of 20. How many do you want?"] = true
+
+L["Keep the picture still"] = true
+L["While the interface moves for Accept, your windows and other addons are held in place, so the picture does not jump. Turn it off if something ends up in the wrong place after a trade."] = true
