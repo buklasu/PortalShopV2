@@ -1120,11 +1120,30 @@ local function buildInput()
   field:SetMultiLine(true)
   field:SetTextInsets(10, 10, ns.small and 6 or 5, 4)
   -- While you stand in the box: X sends, B throws it away.
+  -- Every other button goes on to the game: a frame that hears the pad keeps all
+  -- of it otherwise, and then neither R1 nor A on Trade does anything. Giving it
+  -- the script turns the hearing on by itself, so it is turned off after that.
   if field.EnableGamePadButton then
-    field:EnableGamePadButton(false)
-    field:HookScript("OnEditFocusGained", function(self) self:EnableGamePadButton(true) end)
-    field:HookScript("OnEditFocusLost", function(self) self:EnableGamePadButton(false) end)
-    field:HookScript("OnGamePadButtonDown", function(_, button) ns.Voice.Pad(button) end)
+    local function hear(isOn)
+      if not InCombatLockdown() then pcall(field.EnableGamePadButton, field, isOn) end
+    end
+    field:HookScript("OnGamePadButtonDown", function(self, button)
+      local mine = self:HasFocus() and ns.Voice.Pad(button)
+      if not InCombatLockdown() and self.SetPropagateKeyboardInput then
+        pcall(self.SetPropagateKeyboardInput, self, not mine)
+        C_Timer.After(0, function()
+          if not InCombatLockdown() then pcall(self.SetPropagateKeyboardInput, self, false) end
+        end)
+      end
+      if not self:HasFocus() then
+        if ns.Trace then pcall(ns.Trace.Add, "PAD", "the text box heard it without focus", button) end
+        hear(false)
+      end
+    end)
+    field:HookScript("OnEditFocusGained", function() hear(true) end)
+    field:HookScript("OnEditFocusLost", function() hear(false) end)
+    field:HookScript("OnShow", function(self) hear(self:HasFocus()) end)
+    hear(false)
   end
   field:HookScript("OnMouseDown", function()
     if not ns.Voice.Key() and ns.Voice.Available() then TalkPanel.VoiceHere() end

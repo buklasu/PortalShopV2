@@ -137,11 +137,12 @@ function Kit.KeyField(parent, x, y, width, read, write)
     take(withModifiers(key))
   end)
   if button.EnableGamePadButton then
-    button:EnableGamePadButton(false)
     button:SetScript("OnGamePadButtonDown", function(_, pad)
       if not listening or emulatesModifier(pad) or string.find(pad, "STICK%u") then return end
       take(withModifiers(pad))
     end)
+    -- After the script: giving it one turns this on.
+    button:EnableGamePadButton(false)
   end
   button:SetScript("OnClick", function(_, mouse)
     if listening then

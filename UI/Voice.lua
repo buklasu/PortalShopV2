@@ -167,13 +167,18 @@ local function onKey(_, pressed)
   if act then act() end
 end
 
--- A sends too once you have spoken, as in their own box.
+-- A sends too once you have spoken, as in their own box, but never in a trade:
+-- there it is Trade and Accept. True when the button was for the box.
 function Voice.Pad(button)
-  if button == "PAD3" or button == "PAD1" and key and (phase == "ready" or phase == "count" or phase == "fix") then
+  local trade = TradeFrame and TradeFrame:IsShown()
+  if button == "PAD3" or button == "PAD1" and not trade and key and (phase == "ready" or phase == "count" or phase == "fix") then
     send()
+    return true
   elseif button == "PAD2" then
     drop()
+    return true
   end
+  return false
 end
 
 -- Their button may get its script again (that drops hooks), so this looks each time.
