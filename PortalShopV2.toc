@@ -110,6 +110,9 @@ Features\Mana.lua
 Features\Help.lua
 Features\Counter.lua
 Features\Rescue.lua
+Features\Shelf.lua
+Features\Ask.lua
+Features\Logs.lua
 Features\Ads.lua
 Features\Demo.lua
 Features\Trace.lua

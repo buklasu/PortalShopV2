@@ -8,9 +8,6 @@ ns.Talk = Talk
 -- party, say, the chat line that started it), what the addon sent, what you
 -- sent, and what happened (joined, paid, portal open). Kept across reloads.
 
--- Full history: only a safety cap so the saved file cannot grow without end.
-local MAX_TALKS = 1000
-local MAX_LINES = 3000
 local ECHO_SECONDS = 10
 local CLOCK = "%H:%M"
 local QUIET_WHERE = { whisper = true, debug = true }
@@ -50,15 +47,6 @@ function Talk.All()
   return list
 end
 
-local function prune()
-  local talks = store()
-  local list = {}
-  for _, talk in pairs(talks) do list[#list + 1] = talk end
-  if #list <= MAX_TALKS then return end
-  table.sort(list, function(a, b) return (a.last or 0) < (b.last or 0) end)
-  for i = 1, #list - MAX_TALKS do talks[list[i].key] = nil end
-end
-
 local function open(name)
   local key = ns.Key(name)
   local talks = store()
@@ -66,7 +54,6 @@ local function open(name)
   if not talk then
     talk = { key = key, name = name, lines = {}, unread = 0, last = time() }
     talks[key] = talk
-    prune()
   end
   return talk
 end
@@ -117,7 +104,6 @@ function Talk.Add(name, who, text, via)
   if talk.tagged then tagLine(talk, line) end
   if ns.Customers:Find(talk.key) then talk.portal = true end
   if ns.Supplies:Find(talk.key) then talk.water = true end
-  while #lines > MAX_LINES do table.remove(lines, 1) end
   talk.last = time()
   if who ~= "them" then talk.client = true end
   if who == "them" then
@@ -153,9 +139,7 @@ function Talk.Unread()
   return total
 end
 
--- Cleared from the list, not gone: kept two days, longer while they are blocked.
-local KEEP_SECONDS = 2 * 86400
-local KEEP_LINES = 400
+-- Cleared from the list, not gone: all of it stays in the history.
 
 local function archive()
   local global = ns.db.global
@@ -168,21 +152,13 @@ local function shelve(key)
   if not talk then return end
   local old = archive()[key] or { key = key, name = talk.name, lines = {} }
   for _, line in ipairs(talk.lines) do old.lines[#old.lines + 1] = line end
-  while #old.lines > KEEP_LINES do table.remove(old.lines, 1) end
   old.last = talk.last or time()
   archive()[key] = old
   store()[key] = nil
 end
 
-local function pruneOld()
-  for key, old in pairs(archive()) do
-    if time() - (old.last or 0) > KEEP_SECONDS and not ns.db.global.blocked[key] then archive()[key] = nil end
-  end
-end
-
 function Talk.Forget(key)
   shelve(key)
-  pruneOld()
   changed()
 end
 
@@ -190,8 +166,22 @@ function Talk.Clear()
   local keys = {}
   for key in pairs(store()) do keys[#keys + 1] = key end
   for _, key in ipairs(keys) do shelve(key) end
-  pruneOld()
   changed()
+end
+
+-- Everyone you ever talked to here, newest first, cleared ones too.
+function Talk.Everyone()
+  local list, seen = {}, {}
+  for _, from in ipairs({ store(), archive() }) do
+    for key, talk in pairs(from) do
+      if not seen[key] then
+        seen[key] = true
+        list[#list + 1] = { key = key, name = talk.name, last = talk.last or 0, lines = talk.lines, old = from ~= store() }
+      end
+    end
+  end
+  table.sort(list, function(a, b) return a.last > b.last end)
+  return list
 end
 
 -- Everything known about one player: the cleared part first, then the list's.
@@ -367,7 +357,6 @@ local function hideOutgoing(_, _, text, to)
 end
 
 function Talk:OnEnable()
-  prune()
   self:RegisterEvent("CHAT_MSG_WHISPER")
   self:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
   self:RegisterEvent("CHAT_MSG_SAY")

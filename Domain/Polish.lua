@@ -12,6 +12,7 @@ Polish.WHISPERS = {
   quoteHeld = { "{city}, jasne mordo. Portal akurat stoi, zaproszę cię, jak się zamknie." },
   askHeld = { "Siema! Portal akurat stoi, zaproszę cię za chwilę. Gdzie lecisz? {cities}" },
   mineHeld = { "Ja cię zaproszę, mordo, żebym mógł przerzucić wszystkich. Portal akurat stoi, jesteś następny." },
+  palAway = { "Jesteś w {zone}, a ja w {where}. Wpadaj, jak chcesz." },
   mine = { "Ja cię zaproszę, mordo, żebym mógł przerzucić wszystkich." },
   mineAsk = { "Siema mordo! Portal? Gdzie lecisz? {cities} Jak jesteście ekipą, to każdy wbija do mnie." },
   askPaid = { "Dzięki byku! Gdzie lecisz? {cities}" },

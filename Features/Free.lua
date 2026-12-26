@@ -54,6 +54,11 @@ function Free.IsFriend(key)
   return has(friends, key)
 end
 
+-- A friend or guild member, whatever they pay: never removed from your group.
+function Free.Pal(key)
+  return Free.IsFriend(key) or Free.InGuild(key)
+end
+
 -- Gets everything for nothing right now?
 function Free.Is(key)
   if not key or not ns.db then return false end

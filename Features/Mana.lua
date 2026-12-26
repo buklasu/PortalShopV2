@@ -135,6 +135,47 @@ function Mana.OwnWater()
   return best
 end
 
+-- Stock to sell, whenever nobody waits: the best water and food you can make,
+-- up to what you set, with two bag slots left free.
+local FREE_SLOTS = 2
+
+local function freeSlots()
+  local read = C_Container and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+  local total = 0
+  for bag = 0, 4 do
+    local ok, free, family = pcall(read or function() end, bag)
+    if ok and type(free) == "number" and not ns.IsSecret(free) and (family or 0) == 0 then total = total + free end
+  end
+  return total
+end
+
+local function quietNow()
+  if ns.Trade:Current() then return false end
+  for _, customer in ipairs(ns.Customers:All()) do
+    if not customer.demo and (customer.unit or customer.paid > 0) and customer.status ~= "ported"
+      and not ns.Free.Pal(customer.key) then return false end
+  end
+  return true
+end
+
+function Mana.Stockpile()
+  if ns.Demo:Active() or not ns.Session:IsOpen() or not ns.Supplies:On() or not quietNow() then return nil end
+  local portal = ns.Portals:First()
+  if portal and Mana.Lacks(portal.spell) then return nil end
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    local want = tonumber(kind == "water" and ns.db.profile.stockWater or ns.db.profile.stockFood) or 0
+    if want > 0 and ns.Supplies:Sells(kind) then
+      local best = ns.Conjured.Best(kind, ns.UnitLevel("player"), function(entry) return ns.SpellKnown(entry.spell) end)
+      local have = best and ns.Stock.Count(best) or 0
+      if best and have < want * ns.Conjured.STACK and not Mana.Lacks(best.spell)
+        and (freeSlots() > FREE_SLOTS or ns.ItemCount(best.item) % ns.Conjured.STACK ~= 0) then
+        return best, math.floor(have / ns.Conjured.STACK), want
+      end
+    end
+  end
+  return nil
+end
+
 function Mana.Macro(water)
   return water and "/use item:" .. water.item or nil
 end
@@ -148,7 +189,7 @@ function Mana:Check()
   if not ns.db then return end
   local need = ns.CastButton and ns.CastButton.DueSpell and ns.CastButton.DueSpell()
   local step, water = Mana.Step(need)
-  local own = not step and not need and Mana.OwnWater()
+  local own = not step and not need and (Mana.OwnWater() or Mana.Stockpile())
   local now = tostring(need) .. tostring(step) .. tostring(water and water.item) .. tostring(own and own.item)
   if now == last then return end
   last = now

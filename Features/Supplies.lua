@@ -43,11 +43,13 @@ function Supplies:Invite(order)
   if ns.db.profile.inviteSupply == false or order.demo or ns.Demo:Active() then return false end
   -- First the price and a yes, then the invite.
   if not order.agreed then return false end
-  if ns.Group:Has(order.key) or order.declined then return false end
+  if ns.Group:Has(order.key) or order.declined or order.hidden then return false end
   if not ns.Session:IsOpen() then return notInvited(order, L["shop is closed"]) end
   if ns.Help.Grouped(order.key) then return notInvited(order, L["in their own group"]) end
   if ns.Customers:Find(order.key) then return notInvited(order, L["already a portal customer"]) end
-  if not inStock(order) then return notInvited(order, L["none in your bags yet"]) end
+  if not inStock(order) or order.making and ns.Conjure.Missing(order) >= ns.Conjured.STACK then
+    return notInvited(order, L["none in your bags yet"])
+  end
   local trade = ns.Trade:Current()
   if trade and trade.name and ns.Key(trade.name) == order.key then return false end
   local now = GetTime()
@@ -73,7 +75,7 @@ end
 -- They said no to the invite: no more of them, unless they write again.
 function Supplies.Declined(key)
   local order = key and byKey[key]
-  if order then order.declined = true end
+  if order then order.declined, order.hidden = true, true end
 end
 
 local function kickBuyer(order)
@@ -110,10 +112,16 @@ function Supplies:All()
   return orders
 end
 
+function Supplies.InTrade(key)
+  local trade = ns.Trade:Current()
+  return trade ~= nil and trade.name ~= nil and ns.Key(trade.name) == key
+end
+
 function Supplies:Visible()
   local list, demo = {}, ns.Demo:Active()
   for _, order in ipairs(orders) do
-    if (order.demo == true) == demo and not ns.Customers:Find(order.key) then list[#list + 1] = order end
+    if (order.demo == true) == demo and not ns.Customers:Find(order.key)
+      and (not order.hidden or ns.Supplies.InTrade(order.key) or ns.Group:Has(order.key)) then list[#list + 1] = order end
   end
   return list
 end
@@ -350,6 +358,16 @@ function Supplies:Tick()
   -- after an invite: try again, a few times.
   if not on then return end
   for _, order in ipairs(orders) do
+    if not order.demo and not order.hidden and order.key ~= trading and not ns.Group:Has(order.key)
+      and not order.making and ns.Shelf.Gone(order, now) then
+      order.hidden = true
+      ns.Changed()
+    end
+    if order.making and order.agreed and ns.Conjure.Missing(order) < ns.Conjured.STACK then
+      order.making, order.notInvited = nil, nil
+      order.since = now
+      if order.key ~= trading and ns.Counter.Plain(order.key) then ns.Counter.Say(order.name, "goodsReady") end
+    end
     local waiting = not ns.Group:Has(order.key) and order.key ~= trading
     if waiting and (order.tries or 0) < MAX_TRIES then
       if not order.invited or now - (invitedAt[order.key] or 0) >= INVITE_GAP * 2 then self:Invite(order) end

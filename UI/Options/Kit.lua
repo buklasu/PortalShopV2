@@ -300,3 +300,36 @@ function Column:Section(title, entries)
     end
   end)
 end
+
+-- How big the logs are, and the only way they are ever cleared: two clicks.
+local SURE_FOR = 5
+
+function Kit.Logs(column)
+  column:Card(L["Conversations and logs"], function(inner)
+    local line = inner:Caption("", C.text)
+    inner:Take(24)
+    local button = UI.Button(inner.parent, L["Clear the logs"], 170, 30, C.surface, C.text)
+    button:SetPoint("TOPLEFT", inner.x, -inner:Take(34))
+    local note = inner:Caption("", C.dim, Kit.COLUMN)
+    note:SetText(L["Nothing is deleted by itself. Send them from Decky before you clear them."])
+    inner:Take(36)
+    local armedAt
+    local function show()
+      line:SetText(string.format(L["Size now: %s"], ns.Logs.Text()))
+      local armed = armedAt and GetTime() - armedAt < SURE_FOR
+      button.label:SetText(armed and L["Sure? Click again"] or L["Clear the logs"])
+      UI.Color(button.label, armed and C.bad or C.text)
+    end
+    button:SetScript("OnClick", function()
+      if armedAt and GetTime() - armedAt < SURE_FOR then
+        armedAt = nil
+        ns.Logs.Clear()
+        return show()
+      end
+      armedAt = GetTime()
+      show()
+      C_Timer.After(SURE_FOR + 0.1, show)
+    end)
+    Kit.OnRefresh(show)
+  end)
+end

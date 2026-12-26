@@ -295,10 +295,20 @@ function TradeGuide:Ready(shown)
     badge:SetFrameStrata("TOOLTIP")
     badge:EnableMouse(false)
     badge:SetSize(30, 30)
-    ns.UI.Dot(badge, 30, "ARTWORK", ns.UI.C.good):SetPoint("CENTER")
-    local letter = ns.UI.Title(badge, 20, ns.UI.C.ground, "CENTER")
-    letter:SetPoint("CENTER")
-    letter:SetText("A")
+    -- The same picture ConsolePort puts on the Trade button.
+    local ok, icon, atlas = pcall(function()
+      return ConsolePort:GetData()("Gamepad/Active"):GetIconForButton("PAD1", 64)
+    end)
+    if ok and icon then
+      local picture = badge:CreateTexture(nil, "ARTWORK")
+      picture:SetAllPoints()
+      if atlas then picture:SetAtlas(icon) else picture:SetTexture(icon) end
+    else
+      ns.UI.Dot(badge, 30, "ARTWORK", ns.UI.C.good):SetPoint("CENTER")
+      local letter = ns.UI.Title(badge, 20, ns.UI.C.ground, "CENTER")
+      letter:SetPoint("CENTER")
+      letter:SetText("A")
+    end
   end
   local x, y = spot()
   badge:ClearAllPoints()

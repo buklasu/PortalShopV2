@@ -14,6 +14,7 @@ local GROUPED_FOR = 600
 local BOUGHT_FOR = 900
 local INVITE_ANSWER = 1.6
 local SAME_TEXT = 20
+local BACK_AFTER = 60
 local LAYER_PART = " Don't see me?"
 
 local notes, pending, said = {}, {}, {}
@@ -186,6 +187,12 @@ local function whenKnown(key, tell)
   pending[key] = entry
 end
 
+-- They wrote again after being in another group: maybe free now, the invite tells.
+function Counter.Ungroup(key)
+  local n = notes[key]
+  if n and not ns.Supplies:Find(key) then n.grouped, n.stuck = nil, nil end
+end
+
 local function stillGrouped(name)
   local key = ns.Key(name)
   local customer, order = ns.Customers:Find(key), ns.Supplies:Find(key)
@@ -219,8 +226,21 @@ function Counter.Busy(name)
   elseif order and order.agreed then
     say(name, "groupedGoods")
   elseif customer then
-    say(name, "groupedAny")
+    say(name, "groupedAsk")
   end
+end
+
+-- "pls portal": what it costs and where to, once it is known if they can be invited.
+function Counter.AskCity(customer)
+  if not plain(customer.key) or customer.pickup or customer.dest or ns.Customers:HasPaid(customer) then return false end
+  if ns.Help.CityOf(customer.key) then return false end
+  whenKnown(customer.key, function(grouped)
+    if ns.Customers:Find(customer.key) ~= customer then return end
+    if grouped then return say(customer.name, "groupedAsk") end
+    note(customer.key).quoted = GetTime()
+    if not customer.dest then ns.Messages:Reply(customer, "ask", 30) end
+  end)
+  return true
 end
 
 -- Orders of food and water ---------------------------------------------------------
@@ -328,6 +348,10 @@ local function confirm(order, opts)
       return say(name, "groupedGoods")
     end
     if order.later then return say(name, "firstPart") end
+    if ns.Conjure.Missing(order) >= ns.Conjured.STACK * 2 and not tradingWith(key) then
+      order.making = true
+      return say(name, "shortStock")
+    end
     local tail = ""
     if recent(n.bought, BOUGHT_FOR) and not agreed then
       tail = " " .. L["Trade me again."]
@@ -349,10 +373,46 @@ local function offerText(order)
     be = L["are"], bePrice = water > 0 and food > 0 and L["are"] or L["is"] })
 end
 
+-- "water?" with gold for the portal already in the trade: all of it is one sum.
+function Counter.InTrade(customer, order)
+  if not customer or customer.paid > 0 or not tradingWith(order.key) or ns.Trade:Decided() then return false end
+  local gold, portal = ns.TradeMoney() or 0, ns.Customers:Owed(customer)
+  if portal <= 0 or gold < portal and not customer.dest and not customer.wantsBoth then return false end
+  customer.wantsBoth = true
+  order.sure = order.sure or {}
+  if not Counter.Clear(order) then
+    order.talked = true
+    local count = math.floor(math.max(0, gold - portal) / each() + 0.0001)
+    local covers = ""
+    if gold >= portal then
+      covers = " " .. (count == 0 and string.format(L["Your %s is the portal."], money(gold))
+        or string.format(L["Your %s covers the portal and %s."], money(gold), count == 1 and L["1 stack"] or string.format(L["%d stacks"], count)))
+        .. " " .. string.format(L["With %s it's %s."], count == 0 and L["1 stack"] or string.format(L["%d stacks"], count + 1),
+          money(portal + (count + 1) * each()))
+    end
+    say(order.name, "tradeWater", { kind = upper(kindsOf(order)), portal = money(portal), covers = covers })
+    return true
+  end
+  local total = portal + ns.Supplies:Value(order)
+  local told = signature(order) .. ":" .. total
+  if customer.toldTrade == told then return true end
+  customer.toldTrade = told
+  if customer.dest then
+    customer.toldBoth = customer.dest .. ":" .. signature(order) .. ":" .. tostring(ns.Customers:HasPaid(customer))
+    customer.bothWas = { dest = customer.dest, goods = signature(order) }
+  end
+  order.talked, order.agreed, order.phase = true, true, nil
+  order.confirmed = { mark = signature(order), water = order.water or 0, food = order.food or 0 }
+  say(order.name, "tradeBoth", { total = money(total),
+    tail = gold < total and " " .. string.format(L["Add %s more."], money(total - gold)) or "" })
+  return true
+end
+
 -- The next thing to say to someone with an order.
 function Counter.Reply(order, opts)
   opts = opts or {}
   local customer = ns.Customers:Find(order.key)
+  if not opts.offer and Counter.InTrade(customer, order) then return end
   if customer and ns.PortalByKey(customer.dest) then
     if Counter.Both(customer, opts) then return end
   end
@@ -401,7 +461,9 @@ local function portalText(customer, grouped)
   end
   if grouped then
     local n = note(customer.key)
+    local again = recent(n.told, GROUPED_FOR)
     n.told = GetTime()
+    if again then return say(customer.name, "stillGroupedPortal") end
     return say(customer.name, customer.source == "channel" and not customer.replied and "groupedPortalHi" or "groupedPortal")
   end
   ns.Messages:Reply(customer, "quote", 30)
@@ -441,6 +503,7 @@ function Counter.Both(customer, opts)
   local order = ns.Supplies:Find(key)
   if not order or not ns.PortalByKey(customer.dest) or ns.Supplies:Stacks(order) == 0 then return false end
   if moreFriends(customer) then return false end
+  if not opts.offer and Counter.InTrade(customer, order) then return true end
   order.sure = order.sure or {}
   if not Counter.Clear(order) then
     if order.split then
@@ -523,8 +586,10 @@ function Counter.About(order, text)
     or own ~= nil and string.find(text, "?", 1, true) ~= nil
   if not asks or string.find(text, "portal", 1, true) then return false end
   if asked then
+    -- Any level they name is what they get.
+    best = ns.Stock.Offer(kind, asked) or best
     order.levels = order.levels or {}
-    order.levels[kind] = nil
+    order.levels[kind] = best.level == asked and asked or nil
     order.level = nil
   end
   local lead = L["It's"]
@@ -537,6 +602,10 @@ function Counter.About(order, text)
     tail = string.format(L["Want %s for %s?"], goodsLong(order), money(ns.Supplies:Value(order)))
   end
   order.talked = true
+  if asked and asked == best.level then
+    say(order.name, "levelYes", { level = tostring(asked), kind = kind == "water" and L["water"] or L["food"], tail = tail })
+    return true
+  end
   say(order.name, "aboutGoods", { lead = lead, item = ns.Stock.Name(best), level = tostring(best.level), tail = tail })
   return true
 end
@@ -569,7 +638,8 @@ local HOW_TRADE = { "how do i trade", "how to trade", "how trade", "how do we tr
 local WAIT = { "^%s*brb", "%f[%a]sec%f[%A]", "%f[%a]secs%f[%A]", "%f[%a]min%f[%A]", "%f[%a]mins%f[%A]", "one moment", "a moment",
   "hold on", "gimme a", "give me a", "hang on", "%f[%a]wait%f[%A]", "chwila", "chwile", "moment%s*$" }
 local PRICEY = { "pricey", "pricy", "expensive", "too much", "that'?s a lot", "thats a lot", "za drogo", "overpriced", "too high" }
-local NOPE = { "nvm", "never ?mind", "got it already", "already got", "already have", "got one", "got some", "got now", "got it now", "all good", "^%s*i?'?m good", "changed? city", "no thx", "no thanks",
+local NOPE = { "nvm", "never ?mind", "got it already", "already got", "already have", "got one", "got some", "got now", "got it now", "nwm", "change of plan", "changed? .-plan", "change to plan", "plans? changed", "not any ?more",
+  "no longer", "got a port", "got port", "got portal", "got a mage", "already ported", "someone else", "dont want", "don't want", "all good", "^%s*i?'?m good", "changed? city", "no thx", "no thanks",
   "no ty", "no thank", "^%s*no%s*$", "^%s*nah", "^%s*nope", "don'?t need", "no need", "next time", "not now", "changed my mind",
   "forget it", "found one", "found some", "^%s*nie%s*$", "juz mam", "nie trzeba", "cancel" }
 local ONLY_HAVE = { "only have", "only got", "just have", "got only", "have only", "all i have", "all i got", "all ive got", "i have %d+ ?[gs]",
@@ -620,6 +690,7 @@ local function forget(key, why)
   if order then ns.Supplies:Drop(order) end
   if customer and customer.paid <= 0 then ns.Customers:Drop(customer, why) end
   ns.Help.ForgetCity(key)
+  ns.Shelf.Forget(key)
   ns.Chat.ForgetBusy(key)
   local n = note(key)
   n.want, n.again = nil, nil
@@ -637,13 +708,25 @@ local function inviteAgain(msg, silent)
   n.again = not silent or nil
   local customer, order = ns.Customers:Find(key), ns.Supplies:Find(key)
   local city = ns.Help.CityOf(key)
-  if not customer and city then
+  local kept = ns.Shelf.Kept(key)
+  local back = false
+  if not customer and (city or kept) then
     customer = ns.Customers:Add(msg.sender, "whisper", msg.class)
-    customer.dest = city
+    customer.dest = city or kept.dest
+    back = customer.dest ~= nil and plain(key) and (not kept or GetTime() - kept.at > BACK_AFTER)
+    ns.Shelf.Forget(key)
   end
   if customer then
     customer.replied, customer.busySince = true, nil
     ns.Group.Forget(key)
+    if back then
+      n.again, n.quoted = nil, GetTime()
+      whenKnown(key, function(grouped)
+        if grouped then return stillGrouped(msg.sender) end
+        note(key).quoted = GetTime()
+        say(msg.sender, "stillCity")
+      end)
+    end
     return ns.Group:Invite(customer, true) or true
   end
   if order then
@@ -849,7 +932,7 @@ function Counter:Listen(msg)
   if has(text, HAGGLE) and (order or customer) then
     if tradingWith(key) and ns.Trade:Haggling(key) then return hears(msg, L["asked for a lower price"]) end
     if order and not (customer and customer.dest) then
-      say(msg.sender, "noDiscount")
+      say(msg.sender, (order.level or order.levels and next(order.levels)) and "samePriceLevel" or "noDiscount")
       return hears(msg, L["asked for a lower price"])
     end
   end
@@ -888,7 +971,6 @@ function Counter:Listen(msg)
     return hears(msg, L["food and water order"])
   end
   if has(text, NOPE) and not names and not parsed.dest and not tradingWith(key) then
-    if customer or order or n and (n.want or recent(n.quoted, GROUPED_FOR)) then say(msg.sender, "goodbye") end
     forget(key, L["wants nothing any more, dropped"])
     return hears(msg, L["wants nothing any more"])
   end
@@ -910,7 +992,7 @@ function Counter:Listen(msg)
       return hears(msg, L["food and water order"])
     end
     if ns.Group:Has(key) then return hears(msg, L["already in your group"]) end
-    if (order or customer and customer.dest) and inviteAgain(msg) then return hears(msg, L["invited again"]) end
+    if (order or customer and customer.dest or ns.Shelf.Kept(key)) and inviteAgain(msg) then return hears(msg, L["invited again"]) end
   end
   if order and order.agreed and not asksNew and has(text, AGREE) then return hears(msg, L["on the way"]) end
   -- "yes, 2" to someone who had asked for it free, or "1 more" after buying.
@@ -1029,6 +1111,60 @@ end
 
 -- Reminders ------------------------------------------------------------------------
 
+-- They just came into your group: what to do next, unless they read it a moment ago.
+local JUST_TOLD = 12
+function Counter.CameIn(customer)
+  local key = customer.key
+  if not plain(key) or not customer.dest or customer.pickup or customer.with or ns.WalkUp.HandOn(key) then return end
+  if tradingWith(key) or recent(note(key).quoted, JUST_TOLD) then return end
+  local trade = ns.Trade:Current()
+  if trade and trade.name then return end
+  local order = ns.Supplies:Find(key)
+  local owed = ns.Customers:Owed(customer) + (order and ns.Supplies:Value(order) or 0)
+  say(customer.name, "cameIn", { owed = money(owed) })
+end
+
+-- Someone else is in your trade window: those who wait hear about it once, and
+-- the first of them again when it is over.
+local TRADE_LASTS = 5
+local tradeWith, tradeSince
+
+local function line_(now)
+  local list = {}
+  for _, customer in ipairs(ns.Customers:All()) do
+    if not customer.demo and customer.unit and customer.status == "joined" and customer.dest and plain(customer.key)
+      and not customer.pickup and not customer.with and not tradingWith(customer.key) and not ns.WalkUp.HandOn(customer.key)
+      and not ns.Customers:HasPaid(customer) and ns.CanSee(customer.unit) then
+      list[#list + 1] = customer
+    end
+  end
+  table.sort(list, function(a, b) return (a.since or now) < (b.since or now) end)
+  return list
+end
+
+local function queue(now)
+  local trade = ns.Trade:Current()
+  local who = trade and trade.name and ns.Key(trade.name) or nil
+  if who ~= tradeWith then tradeWith, tradeSince = who, now end
+  local list = line_(now)
+  if who then
+    if now - tradeSince < TRADE_LASTS then return end
+    for i, customer in ipairs(list) do
+      if not customer.toldMoment then
+        customer.toldMoment = true
+        say(customer.name, i == 1 and "momentNext" or "momentFew")
+      end
+    end
+    return
+  end
+  local first = list[1]
+  if first and first.toldMoment and not first.toldReady then
+    first.toldReady, first.toldTrade = true, true
+    local order = ns.Supplies:Find(first.key)
+    say(first.name, "readyNow", { owed = money(ns.Customers:Owed(first) + (order and ns.Supplies:Value(order) or 0)) })
+  end
+end
+
 local NO_TRADE_AFTER, NOT_IN_AFTER = 30, 30
 local TICK = 2
 
@@ -1036,6 +1172,8 @@ local function remind(customer, now)
   if customer.demo or not customer.unit or not plain(customer.key) or customer.pickup then return end
   if ns.WalkUp.HandOn(customer.key) then return end
   local waited = now - (customer.since or now)
+  local trade = ns.Trade:Current()
+  if trade and trade.name and customer.status == "joined" then return end
   if customer.status == "joined" and customer.dest and not customer.toldTrade and waited >= NO_TRADE_AFTER
     and not ns.Customers:HasPaid(customer) and not tradingWith(customer.key) and not customer.with and not customer.withAsked
     and ns.CanSee(customer.unit) then
@@ -1071,6 +1209,7 @@ function Counter:Tick()
   if not ns.Session:IsOpen() or ns.Demo:Active() then return end
   local now = GetTime()
   for _, customer in ipairs(ns.Customers:All()) do remind(customer, now) end
+  queue(now)
   resigned(now)
 end
 

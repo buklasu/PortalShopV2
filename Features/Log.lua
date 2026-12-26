@@ -4,7 +4,6 @@ local L = ns.L
 local Log = {}
 ns.Log = Log
 
-local LOG_MAX = 300
 local LOG_TEXT = 140
 local REPEAT_WINDOW = 600
 local CLOCK = "%H:%M:%S"
@@ -28,7 +27,6 @@ function Log.Add(where, sender, message, result)
     return
   end
   list[#list + 1] = { at = date(CLOCK), stamp = now, where = where, from = sender, text = text, result = result }
-  while #list > LOG_MAX do table.remove(list, 1) end
 end
 
 function Log.Entries()

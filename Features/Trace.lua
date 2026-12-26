@@ -6,7 +6,6 @@ ns.Trace = Trace
 -- A second-by-second record of everything the shop did and saw, kept in the
 -- saved variables (written on /reload or logout) so it can be read afterwards.
 
-local MAX_LINES = 4000
 local CLOCK = "%H:%M:%S"
 
 local function lines()
@@ -31,7 +30,6 @@ function Trace.Add(kind, ...)
   for i = 1, select("#", ...) do parts[#parts + 1] = text((select(i, ...))) end
   list[#list + 1] = date(CLOCK) .. string.format(".%03d", math.floor((GetTime() % 1) * 1000)) .. " " .. kind .. " "
     .. table.concat(parts, " | ")
-  while #list > MAX_LINES do table.remove(list, 1) end
 end
 
 local function add(...)
@@ -55,6 +53,7 @@ local function groupLine()
 end
 
 function Trace:OnEnable()
+  C_Timer.After(10, function() pcall(ns.Logs.Look) end)
   wrap("Invite", "INVITE")
   wrap("Uninvite", "KICK")
   wrap("MakeRaid", "MAKE-RAID")
@@ -110,5 +109,5 @@ function Trace:OnEnable()
     if unit == "player" then add("CAST", spell, ns.SpellName(spell)) end
   end)
   self:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() add("ZONE", ns.Zone and ns.Zone()) end)
-  add("START", "reload", groupLine())
+  add("START", "reload", date("%Y-%m-%d"), groupLine())
 end

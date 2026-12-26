@@ -7,21 +7,9 @@ ns.Leads = Leads
 local Customers, Parser, Intent = ns.Customers, ns.Parser, ns.Intent
 
 local OFFER_GAP = 1800
-local DECLINE_QUIET = 1800
 local SUPPLY_PREFIX = "supply:"
 
-local offeredAt, declinedAt = {}, {}
-
-function Leads.Declined(key)
-  declinedAt[key] = GetTime()
-end
-
-local function declinedRecently(key)
-  local at = declinedAt[key]
-  if at and GetTime() - at < DECLINE_QUIET then return true end
-  declinedAt[key] = nil
-  return false
-end
+local offeredAt = {}
 
 local function reply(customer, template, window)
   ns.Messages:Reply(customer, template, window)
@@ -64,7 +52,6 @@ local function skipReason(parsed, msg, route)
   if isMage(msg) then return L["ignored: sender is a mage"] end
   local ignored = Leads.IgnoredBy(msg.text)
   if ignored then return ignored end
-  if declinedRecently(msg.key) then return L["ignored: declined your invite"] end
   local place = route.place
   if place and not ns.Pickup:Ready(route.origin) then return string.format(L["ignored: starts in %s"], place) end
   if parsed.dest and not reachable(parsed, route) then return L["ignored: city not offered"] end
@@ -240,10 +227,17 @@ function Leads:OnPublic(msg)
     log(msg.sender, msg.text, string.format(L["ignored: %s"], L["seller ad"]))
     return
   end
+  if ns.Shelf.Kept(msg.key) and #msg.text <= 24 and string.find(string.lower(msg.text), "%f[%a]inv") then
+    return ns.Chat:OnWhisper(msg)
+  end
   local parsed = Parser.Parse(msg.text)
   local kind, reason, sure = Intent.Portal(parsed, ns.Sellers.Names())
   if kind == Intent.SELL then ns.Sellers.Seen(msg) end
   local buysPortal = portals and kind == Intent.BUY
+  -- "tb" from someone who asked a while ago: still about that portal.
+  if portals and parsed.dest and not parsed.sellHard and (parsed.words or 9) <= 3 and ns.Shelf.Kept(msg.key) then
+    buysPortal, sure = true, true
+  end
   if parsed.free and not isMage(msg) and not Leads.IgnoredBy(msg.text)
     and (buysPortal or Intent.Supply(parsed) == Intent.SUPPLY) and Leads.TellNotFree(parsed, msg, "chat") then
     return

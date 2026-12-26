@@ -108,7 +108,7 @@ function Chat.Welcome(customer, outcome)
     reply(customer, template, 30)
   elseif outcome == "none" then
     customer.asked = true
-    reply(customer, template, 30)
+    if template ~= "ask" or not ns.Counter.AskCity(customer) then reply(customer, template, 30) end
   end
   ns.Group:Invite(customer)
 end
@@ -489,7 +489,8 @@ local function inviteFailed(customer, outcome)
   elseif customer.paid > 0 then
     Customers:SetStatus(customer, "left")
   else
-    ns.Leads.Declined(customer.key)
+    -- That was a no. Asking again is a new request, like anyone else's.
+    ns.Group.Forget(customer.key)
     Customers:Drop(customer, L["declined the invite"])
   end
   ns.Changed()

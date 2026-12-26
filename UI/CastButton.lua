@@ -95,10 +95,11 @@ end
 
 -- The spell the key is for right now, before mana is looked at.
 local function dueSpell()
-  local urgent = conjureNeed(true)
-  if urgent then return urgent.entry.spell end
+  -- A paid portal is quick and people wait for it: before any water.
   local portal = Customers:Next()
   if portal then return not ns.Demo:Active() and portal.spell or nil end
+  local urgent = conjureNeed(true)
+  if urgent then return urgent.entry.spell end
   if pickupTarget() or homeStep() then return nil, true end
   local need = conjureNeed(false)
   return need and need.entry.spell or nil
@@ -115,22 +116,24 @@ local function manaStep()
   if ns.Rescue:Step() then return nil end
   local own = ns.Mana.OwnWater()
   if own then return "own", own end
+  local stock = ns.Mana.Stockpile()
+  if stock then return "stock", stock end
   return nil
 end
 
 local function manaAction(step, entry)
   if step == "evocation" then return "spell", ns.Mana.EvocationSpell(), nil, false end
   if step == "drink" then return "macro", nil, ns.Mana.Macro(entry), false end
-  if step == "conjure" or step == "own" then return "spell", entry.spell, nil, false end
+  if step == "conjure" or step == "own" or step == "stock" then return "spell", entry.spell, nil, false end
   return nil, nil, nil, false
 end
 
 local function castAction()
   local step, entry = manaStep()
   if step then return manaAction(step, entry) end
-  local urgent = conjureNeed(true)
-  if urgent then return "spell", urgent.entry.spell, nil, false end
   local portal = Customers:Next()
+  local urgent = not portal and conjureNeed(true)
+  if urgent then return "spell", urgent.entry.spell, nil, false end
   local spell = portal and not ns.Demo:Active() and portal.spellName or nil
   local away, way, hop
   if not portal then away, way, hop = pickupTarget() end
@@ -580,6 +583,12 @@ local function showMana(step, entry)
     look(ns.Stock.Icon(entry), ns.small and ns.Stock.Short(entry) or ns.Stock.Name(entry), L["For yourself, so you never run dry"], WATER_TINT, L["Your water"])
     castSpell = ns.SpellName(entry.spell)
     if castSpell then showCast() end
+  elseif step == "stock" then
+    local _, have, want = ns.Mana.Stockpile()
+    look(ns.Stock.Icon(entry), ns.small and ns.Stock.Short(entry) or ns.Stock.Name(entry),
+      string.format(L["Stock: %d of %d stacks"], have or 0, want or 0), entry.kind == "water" and WATER_TINT or C.gold, L["Fill up"])
+    castSpell = ns.SpellName(entry.spell)
+    if castSpell then showCast() end
   else
     look(nil, L["Out of mana"], L["No water left, wait a moment"], nil, kind)
   end
@@ -605,8 +614,8 @@ function CastButton:Refresh()
   local room = button.textRoom - (key ~= "" and KEY_ROOM - 30 + button.keyFrame:GetWidth() or NO_KEY_ROOM)
   button.title:SetWidth(room)
   button.sub:SetWidth(room)
-  local urgent = conjureNeed(true)
   local portal = Customers:Next()
+  local urgent = not portal and conjureNeed(true)
   local away, way, hop
   if not portal then away, way, hop = pickupTarget() end
   local step, home

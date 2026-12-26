@@ -197,10 +197,6 @@ Settings.CUSTOMERS = {
     hint = L["Clear asks from every channel. Unsure ones get the offer, or the invite if they are near you."],
   },
   { key = "declineInvites", text = L["Decline group invites and invite them instead"] },
-  {
-    key = "retryBusy", text = L["Keep inviting people who are in a group"],
-    hint = L["Off: they get one invite and a whisper to message you once they are free."],
-  },
 }
 
 Settings.GUILD = {

@@ -810,6 +810,7 @@ end
 function WalkUp:OnNearby(msg)
   if not ns.Supplies:On() or not ns.Session:IsOpen() then return false end
   local dealing = (state and state.key == msg.key) or ns.Supplies:Find(msg.key) or ns.Supplies.LastKind(msg.key)
+    or ns.Customers:Find(msg.key) or ns.Supplies.InTrade(msg.key)
   if not dealing then return false end
   return self:OnGroupChat(msg)
 end

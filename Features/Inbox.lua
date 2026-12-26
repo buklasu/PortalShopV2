@@ -90,6 +90,7 @@ function Inbox.Read(source, message, sender, ...)
   if (source == "whisper" or source == "group" or source == "say") and ns.Tavern.Owns(key) then return nil end
   if not ns.Test.Allows(key) then return nil end
   ns.Messages:Heard(key, message)
+  ns.Shelf.Heard(key)
   if ns.Group:IsBlocked(key) then
     if source == "whisper" then ns.Group:TellBlocked(sender, key) end
     return nil

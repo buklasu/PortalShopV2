@@ -13,7 +13,6 @@ local PARTY_SIZE = 5
 local RAID_SIZE = 40
 local MARK_SETTLE = 3
 local NOTICE_SECONDS = 12
-local BUSY_TTL = 120
 local BUSY_WAIT_TTL = 300
 local PORTAL_TTL = 75
 local STILL_HERE = 6
@@ -49,7 +48,7 @@ end
 
 local function holdInvite(customer)
   local status = customer.status
-  if status == "queued" or (status == "busy" and ns.db.profile.retryBusy) then return end
+  if status == "queued" then return end
   local why = ns.Pickup:OnTrip() and L["held: you are on a pickup"] or L["held: a portal is open"]
   ns.Log.Add("invite", customer.name, "", why)
   Customers:SetStatus(customer, "queued")
@@ -162,30 +161,23 @@ function Group:Thank(customer)
   ns.Changed()
 end
 
+-- Another mage was first, or they are in a group: told once, then off the list
+-- until they write. Nobody is invited over and over.
 function Group:Busy(customer)
-  if ns.Counter.Plain(customer.key) then
-    Customers:SetStatus(customer, "busy")
-    customer.busySince = customer.busySince or GetTime()
-    if not ns.db.profile.retryBusy then invitedAt[customer.key] = nil end
-    ns.Counter.Busy(customer.name)
-    return
-  end
-  if customer.source == "channel" and not customer.replied then
-    if ns.Chat.RememberBusy then pcall(ns.Chat.RememberBusy, customer) end
-    -- That invite failed: "inv" a moment later gets a new one at once.
-    invitedAt[customer.key] = nil
-    if ns.Supplies:Find(customer.key) then reply(customer, "busyAsk", 120) end
-    Customers:Drop(customer, L["already in another group, dropped"])
-    return
-  end
   Customers:SetStatus(customer, "busy")
   customer.busySince = customer.busySince or GetTime()
-  if ns.db.profile.retryBusy then
-    reply(customer, "busy", BUSY_TTL)
+  invitedAt[customer.key] = nil
+  if ns.Counter.Plain(customer.key) then
+    ns.Counter.Busy(customer.name)
   else
-    invitedAt[customer.key] = nil
+    if ns.Chat.RememberBusy then pcall(ns.Chat.RememberBusy, customer) end
     reply(customer, "busyAsk", BUSY_WAIT_TTL)
   end
+  if customer.paid > 0 then return end
+  ns.Shelf.Keep(customer)
+  local order = ns.Supplies:Find(customer.key)
+  if order then order.hidden = true end
+  Customers:Drop(customer)
 end
 
 function Group:Engage(customer)
@@ -337,7 +329,8 @@ function Group:FlushKicks(forced)
   if not ns.IsLeader() then return end
   local present = roster()
   for _, name in ipairs(waiting) do
-    if present[ns.Key(name)] then ns.Uninvite(name) end
+    -- Friends and guild stay as long as they like.
+    if present[ns.Key(name)] and (forced or not ns.Free.Pal(ns.Key(name))) then ns.Uninvite(name) end
   end
 end
 
@@ -442,6 +435,10 @@ local function wrongCity(customer)
   end
   local placed = customer.zone ~= nil
   customer.zone = customer.zone or name or L["another zone"]
+  if ns.Free.Pal(customer.key) then
+    reply(customer, "palAway", 600)
+    return false
+  end
   if not placed then customer.origin = ns.CityKey(name) end
   if pickUp(customer, told, placed) then return false end
   reply(customer, "wrongCity", 60)
@@ -461,6 +458,7 @@ local function settle(customer, present)
     local paid = Customers:HasPaid(customer)
     if waiting or (status == "joined" and paid) then
       Customers:SetStatus(customer, paid and "paid" or "joined")
+      if waiting and not paid then ns.Counter.CameIn(customer) end
     end
   elseif status == "ported" then
     complete(customer, false)
@@ -477,6 +475,9 @@ end
 function Group:UpdateRoster()
   if ns.Demo:Active() then return end
   local present = roster()
+  if ns.Session:IsOpen() then
+    for key in pairs(present) do ns.Shelf.Joined(key) end
+  end
   local queue = Customers:All()
   for i = #queue, 1, -1 do settle(queue[i], present) end
   ns.Changed()
@@ -491,14 +492,15 @@ end
 
 local function age(customer, now)
   local status, since = customer.status, now - customer.since
+  if ns.Flow.Is(status, "quiet") and customer.paid <= 0 and not customer.unit then
+    if customer.offerWaits or not ns.Shelf.Gone(customer, now) then return false end
+    ns.Shelf.Keep(customer)
+    Customers:Drop(customer, L["no answer, dropped"])
+    return true
+  end
   if status == "busy" then
-    local retry = ns.db.profile.retryBusy
-    if now - (customer.busySince or customer.since) > (retry and BUSY_TTL or BUSY_WAIT_TTL) then
-      if ns.Chat.RememberBusy then ns.Chat.RememberBusy(customer) end
-      Customers:Drop(customer, L["still in another group, dropped"])
-      return true
-    end
-    if retry then Group:Invite(customer) end
+    -- Paid already: that one keeps getting your invite.
+    Group:Invite(customer)
   elseif status == "paid" and customer.unit and wentAnyway(customer) then
     return true
   elseif ns.Flow.Expires(status) and since > ns.Flow.Expires(status) then
@@ -566,7 +568,7 @@ local partyCheck
 local function awaited()
   for _, customer in ipairs(Customers:All()) do
     local status = customer.status
-    if not customer.demo and (status == "queued" or status == "busy" and ns.db.profile.retryBusy) then return true end
+    if not customer.demo and status == "queued" then return true end
   end
   return false
 end

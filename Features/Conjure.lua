@@ -30,11 +30,21 @@ local function add(needs, bySpell, entry, missing, name)
   need.names[#need.names + 1] = name
 end
 
+-- Pieces still to make for one order.
+function Conjure.Missing(order)
+  local total = 0
+  for _, kind in ipairs(ns.Conjured.KINDS) do
+    local level = Conjure.LevelOf(order, kind)
+    total = total + math.max(0, ns.Supplies.Items(order, kind) - usable(kind, level, ns.Supplies.Floor(kind, level)))
+  end
+  return total
+end
+
 function Conjure.Needs()
   local needs, bySpell = {}, {}
   if not ns.Supplies:On() then return needs end
   for _, order in ipairs(ns.Supplies:All()) do
-    if not order.demo then
+    if not order.demo and not (order.hidden and not ns.Supplies.InTrade(order.key)) then
       for _, kind in ipairs(ns.Conjured.KINDS) do
         local level = Conjure.LevelOf(order, kind)
         local floor = ns.Supplies.Floor(kind, level)

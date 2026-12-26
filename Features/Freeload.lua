@@ -34,8 +34,8 @@ local function tellSeparate(watch)
   ns.db.global.waterNoted = ns.db.global.waterNoted or {}
   ns.db.global.waterNoted[customer.key] = time()
   ns.Log.Add("portal", customer.name, portal.name, L["took the portal after buying food or water, told they are separate"])
-  ns.Messages:Reply({ name = customer.name, key = customer.key, paid = 0, dest = portal.key }, "waterPortal", 60)
-  ns.Notify(string.format(L["%s took your portal to %s after buying food or water. Not blocked, told it is separate."],
+  ns.Ask.Line(customer.name, "waterPortal", { fullPrice = ns.Money.Text(ns.db.profile.price) })
+  ns.Notify(string.format(L["%s took your portal to %s after buying food or water. Not blocked. Tell them it is separate? See Conversations."],
     customer.name, portal.name), "warn", NOTICE_SECONDS)
 end
 

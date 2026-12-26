@@ -37,6 +37,7 @@ local FILTERS = {
   { key = "portal", text = L["Portals"] },
   { key = "supply", text = L["Water"] },
   { key = "waiting", text = L["Waiting"] },
+  { key = "history", text = L["History"] },
 }
 
 local WHO = {
@@ -165,10 +166,23 @@ local function lastLine(talk)
   return prefix .. line.text
 end
 
+-- Only who the shop is about now; everyone else is in History.
+local RECENT = 180
+
+local function current(talk)
+  local key = talk.key
+  if talk.pinned or key == selected or talk.waiting or (talk.unread or 0) > 0 then return true end
+  if Customers:Find(key) then return true end
+  local order = ns.Supplies:Find(key)
+  if order and not order.hidden then return true end
+  return time() - (TalkPanel.WroteAt(talk)) < RECENT
+end
+
 local function shown(talk)
   -- Lost (in another group, declined, no answer) leave the list until they write again.
   local last = talk.lines[#talk.lines]
   if last and last.who ~= "them" and talk.key ~= selected and TalkPanel.Outcome(talk) == "lost" then return false end
+  if not current(talk) then return false end
   local portal, water = ns.Talk.Tags(talk)
   if filter == "portal" then return portal end
   if filter == "supply" then return water end
@@ -202,8 +216,12 @@ local function newRow()
   row.dot:SetPoint("BOTTOMRIGHT", -7, 8)
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   row:SetScript("OnClick", function(self, button)
+    if self.more then
+      TalkPanel.Page(self.more)
+      return
+    end
     if button == "RightButton" then
-      TalkPanel:Menu(self)
+      if filter ~= "history" then TalkPanel:Menu(self) end
       return
     end
     selected = self.key
@@ -217,12 +235,42 @@ local function newRow()
   return row
 end
 
+local days
+local function newDay()
+  local line = CreateFrame("Frame", nil, list.child)
+  line:SetSize(LIST_WIDTH - 6, 18)
+  line.text = UI.Title(line, 11, C.dim)
+  line.text:SetPoint("LEFT", 4, 0)
+  return line
+end
+
+local function dayOf(at)
+  if at <= 0 then return "" end
+  local day = date("%d.%m.%Y", at)
+  if day == date("%d.%m.%Y") then return L["Today"] end
+  if day == date("%d.%m.%Y", time() - 86400) then return L["Yesterday"] end
+  return day
+end
+
 local function showList(talks)
   rows.Reset()
-  local y = 0
+  days = days or UI.Pool(newDay)
+  days.Reset()
+  local y, lastDay = 0, nil
   for _, talk in ipairs(talks) do
+    if filter == "history" then
+      local day = dayOf(talk.last or 0)
+      if day ~= lastDay then
+        lastDay = day
+        local line = days.Get()
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", 0, -y)
+        line.text:SetText(UI.Upper(day))
+        y = y + 20
+      end
+    end
     local row = rows.Get()
-    row.key = talk.key
+    row.key, row.more = talk.key, talk.more
     row:ClearAllPoints()
     row:SetPoint("TOPLEFT", 0, -y)
     local picked = talk.key == selected
@@ -377,6 +425,9 @@ local function toBottom()
   end)
 end
 
+-- A long story: the newest part of it, the rest is in the History window.
+local MAX_BUBBLES = 250
+
 local function showTalk(talk)
   bubbles.Reset()
   panel.who:SetText(talk and talk.name or L["Pick a conversation"])
@@ -395,7 +446,8 @@ local function showTalk(talk)
     panel.send:SetShown(writing)
     panel.reply:SetShown(talk ~= nil)
     panel.back:SetShown(picked ~= nil)
-    panel.now:SetShown(picked == nil and talk ~= nil)
+    panel.now:SetShown(picked == nil and talk ~= nil and not TalkPanel.past)
+    TalkPanel.DeckPast(talk)
     history:SetPoint("BOTTOMLEFT", CHAT_X, writing and BOTTOM or PAD)
   end
   if not talk then
@@ -403,7 +455,8 @@ local function showTalk(talk)
     return
   end
   local y = 4
-  for _, line in ipairs(talk.lines) do
+  for at = math.max(1, #talk.lines - MAX_BUBBLES + 1), #talk.lines do
+    local line = talk.lines[at]
     local bubble = bubbles.Get()
     bubble.line, bubble.who = line, talk.name
     bubble:EnableMouse(hiddenId(line) ~= nil)
@@ -447,6 +500,12 @@ local function wroteAt(talk)
   end
   return 0
 end
+TalkPanel.WroteAt = wroteAt
+
+function TalkPanel.Clicked()
+  if ns.small then return picked end
+  return panel and panel:IsShown() and filter ~= "history" and selected or nil
+end
 
 local function currentKey()
   local trade = ns.Trade:Current()
@@ -472,6 +531,7 @@ end
 
 -- You clicked a customer: it stays on them until you go back, or they are gone.
 function TalkPanel:Pick(key, name)
+  TalkPanel.past = nil
   if picked == key then
     picked = nil
   else
@@ -483,6 +543,7 @@ end
 
 function TalkPanel:Follow()
   if not panel then return end
+  TalkPanel.past = nil
   if picked and not dealing(picked) then
     local talk = ns.Talk.Get(picked)
     if not talk or time() - wroteAt(talk) > WROTE then picked = nil end
@@ -502,16 +563,64 @@ function TalkPanel:Follow()
   ns.Changed()
 end
 
+function TalkPanel.PaintChips()
+  for _, chip in ipairs(panel.chips) do
+    local on = chip.key == filter
+    chip.bg:SetColor(on and C.accent or C.surface)
+    UI.Color(chip.label, on and C.ground or C.soft)
+  end
+end
+
+-- History: everyone ever, newest first, a page at a time.
+local PAGE = 60
+local page, past = 1, nil      -- past: who is open in it
+
+function TalkPanel.Page(step)
+  page = math.max(1, page + step)
+  past = nil
+  list:SetVerticalScroll(0)
+  TalkPanel:Refresh()
+end
+
+local function whole(key, everyone)
+  for _, talk in ipairs(everyone) do
+    if talk.key == key then
+      return { key = key, name = talk.name, last = talk.last, lines = ns.Talk.History(key) }
+    end
+  end
+  return nil
+end
+
+function TalkPanel.ShowHistory()
+  local everyone, talks = ns.Talk.Everyone(), {}
+  local from = (page - 1) * PAGE
+  if page > 1 then talks[1] = { key = "<", name = L["Newer"], lines = {}, more = -1, last = everyone[from + 1] and everyone[from + 1].last } end
+  for i = from + 1, math.min(#everyone, from + PAGE) do talks[#talks + 1] = everyone[i] end
+  if #everyone > from + PAGE then talks[#talks + 1] = { key = ">", name = L["Older"], lines = {}, more = 1, last = everyone[from + PAGE].last } end
+  if selected and whole(selected, everyone) then past = selected end
+  if not past and everyone[from + 1] then past = everyone[from + 1].key end
+  selected = past
+  TalkPanel.PaintChips()
+  showList(talks)
+  local talk = past and whole(past, everyone)
+  showTalk(talk)
+  if talk and talk.last > 0 then panel.state:SetText(date("%d.%m.%Y %H:%M", talk.last) .. "  ·  " .. statusOf(talk.key)) end
+end
+
 function TalkPanel:Refresh()
   pending = false
   if not panel or not panel:IsShown() then return end
   if ns.small then
+    if TalkPanel.Bar then TalkPanel.Bar() end
+    if TalkPanel.past then return TalkPanel.ShowPast() end
     local before, mine = selected, picked
     if picked or currentKey() ~= before then return self:Follow() end
     showTalk(selected and ns.Talk.Get(selected))
     if before ~= selected or mine ~= picked then ns.Changed() end
     return
   end
+  if TalkPanel.Bar then TalkPanel.Bar() end
+  if filter == "history" then return TalkPanel.ShowHistory() end
   local talks = {}
   local partner = tradePartner()
   for _, talk in ipairs(ns.Talk.All()) do
@@ -529,11 +638,7 @@ function TalkPanel:Refresh()
   if not selected and talks[1] then selected = talks[1].key end
   local current = selected and ns.Talk.Get(selected)
   if current and not current.keepUnread then ns.Talk.Read(selected) end
-  for _, chip in ipairs(panel.chips) do
-    local on = chip.key == filter
-    chip.bg:SetColor(on and C.accent or C.surface)
-    UI.Color(chip.label, on and C.ground or C.soft)
-  end
+  TalkPanel.PaintChips()
   if not ns.small then showList(talks) end
   showTalk(ns.Talk.Get(selected))
 end
@@ -668,6 +773,107 @@ function TalkPanel:Menu(row)
   menu:Show()
 end
 
+-- Deck: who is open in the history, and its three buttons.
+function TalkPanel.DeckPast(talk)
+  local on = TalkPanel.past ~= nil
+  panel:SetAlpha(1)
+  panel.reply:SetShown(not on and talk ~= nil)
+  panel.hist:SetShown(not on)
+  if not on then panel.hist:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0) end
+  for _, button in ipairs({ panel.older, panel.newer, panel.close }) do button:SetShown(on) end
+end
+
+function TalkPanel.ShowPast()
+  local everyone = ns.Talk.Everyone()
+  TalkPanel.past = math.max(1, math.min(TalkPanel.past or 1, #everyone))
+  local entry = everyone[TalkPanel.past]
+  local talk = entry and { key = entry.key, name = entry.name, lines = ns.Talk.History(entry.key) }
+  showTalk(talk)
+  if entry and entry.last > 0 then
+    panel.state:SetText(string.format("%d/%d  %s  ·  %s", TalkPanel.past, #everyone, date("%d.%m %H:%M", entry.last), statusOf(entry.key)))
+  end
+end
+
+-- What waits for your yes or no: on top of the panel, whoever is open in it.
+local BAR = 64
+local bar
+
+local function buildBar()
+  bar = CreateFrame("Frame", nil, panel)
+  bar:SetFrameLevel(panel:GetFrameLevel() + 60)
+  bar:EnableMouse(true)
+  bar.bg = UI.Box(bar)
+  bar.bg:SetColor({ 0.16, 0.13, 0.05 })
+  bar.edge = UI.Box(bar, "BACKGROUND", -1, -1)
+  bar.edge:SetColor(C.gold, 0.8)
+  if ns.small then
+    BAR = 92
+    bar:SetPoint("BOTTOMLEFT", panel, "TOPLEFT", 0, 4)
+    bar:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", 0, 4)
+  else
+    bar:SetPoint("TOPLEFT", 6, -52)
+    bar:SetPoint("TOPRIGHT", -6, -52)
+  end
+  bar:SetHeight(BAR)
+  local big = ns.small and 18 or 13
+  bar.count = UI.Title(bar, ns.small and 30 or 24, C.gold, "CENTER")
+  bar.count:SetPoint("TOPRIGHT", -8, -6)
+  bar.count:SetWidth(100)
+  bar.no = UI.Button(bar, UI.Upper(L["No"]), 48, ns.small and 36 or 24, C.bad, C.ground)
+  bar.no:SetPoint("BOTTOMRIGHT", -8, 6)
+  bar.yes = UI.Button(bar, UI.Upper(L["Yes"]), 48, ns.small and 36 or 24, C.good, C.ground)
+  bar.yes:SetPoint("RIGHT", bar.no, "LEFT", -4, 0)
+  for _, button in ipairs({ bar.no, bar.yes }) do button.label:SetFont(UI.TITLE_FONT, big + 2, "") end
+  bar.yes:SetScript("OnClick", function() ns.Ask.Answer(true) end)
+  bar.no:SetScript("OnClick", function() ns.Ask.Answer(false) end)
+  bar.title = UI.Title(bar, big, C.gold)
+  bar.title:SetPoint("TOPLEFT", 8, -7)
+  bar.title:SetWidth(WIDTH - 140)
+  bar.text = UI.Label(bar, big, C.text)
+  bar.text:SetPoint("TOPLEFT", bar.title, "BOTTOMLEFT", 0, -3)
+  UI.Wrapped(bar.text, WIDTH - 140)
+end
+
+local moved = 0
+function TalkPanel.Bar()
+  local ask = ns.Ask.First()
+  if ask and not bar then buildBar() end
+  if bar then bar:SetShown(ask ~= nil) end
+  if ask then
+    bar.title:SetText(string.format(L["Send this to %s?"], ns.Templates.FirstName(ask.name)))
+    bar.text:SetText(ask.text)
+    bar.count:SetText("1 / " .. ns.Ask.Count())
+  end
+  local room = ask and not ns.small and BAR + 4 or 0
+  if room == moved or ns.small then return end
+  moved = room
+  list:SetPoint("TOPLEFT", PAD, -(TOP - 8) - room)
+  panel.who:SetPoint("TOPLEFT", CHAT_X, -(TOP - 8) - room)
+  history:SetPoint("TOPLEFT", CHAT_X, -(TOP + 32) - room)
+  list.empty:SetPoint("TOPLEFT", PAD + 4, -TOP - room)
+end
+
+-- The same number on the main window while the conversations are closed.
+local pill
+local function showPill(main)
+  local count = ns.Ask.Count()
+  local on = count > 0 and not ns.small and not (panel and panel:IsShown())
+  if not pill then
+    if not on then return end
+    pill = CreateFrame("Button", nil, main)
+    pill:SetSize(130, 24)
+    pill:SetPoint("BOTTOM", main, "BOTTOM", 20, 6)
+    pill:SetFrameLevel(main:GetFrameLevel() + 80)
+    pill.bg = UI.Box(pill)
+    pill.bg:SetColor(C.gold)
+    pill.text = UI.Title(pill, 15, C.ground, "CENTER")
+    pill.text:SetPoint("CENTER")
+    pill:SetScript("OnClick", function() TalkPanel:Toggle(true) end)
+  end
+  pill:SetShown(on)
+  pill.text:SetText(string.format(L["Yes or no: %d"], count))
+end
+
 -- Building ------------------------------------------------------------------
 
 local function newScroll(parent, width)
@@ -683,7 +889,7 @@ end
 
 local function buildChips()
   panel.chips = {}
-  local x = -42
+  local x = -36
   for i = #FILTERS, 1, -1 do
     local item = FILTERS[i]
     local chip = CreateFrame("Button", nil, panel)
@@ -692,12 +898,13 @@ local function buildChips()
     chip.label = UI.Title(chip, 11, C.soft)
     chip.label:SetPoint("CENTER")
     chip.label:SetText(UI.Upper(item.text))
-    local width = math.max(44, chip.label:GetStringWidth() + 14)
+    local width = math.max(32, chip.label:GetStringWidth() + 10)
     chip:SetSize(width, 20)
     chip:SetPoint("TOPRIGHT", x, -16)
     x = x - width - 4
     chip:SetScript("OnClick", function()
-      filter = item.key
+      filter, page, past = item.key, 1, nil
+      if filter == "history" then list:SetVerticalScroll(0) end
       TalkPanel:Refresh()
     end)
     panel.chips[#panel.chips + 1] = chip
@@ -772,6 +979,7 @@ function TalkPanel:Toggle(show)
   if not ns.small then profile().talkOpen = show end
   paintTab()
   if show then self:Refresh() end
+  showPill(ns.MainWindow:Frame())
 end
 
 -- Small window: a customer was clicked. The same one again closes it.
@@ -971,7 +1179,7 @@ local function build()
       end
     end)
   end)
-  UI.Tooltip(wipe, L["Clear all"], L["Deletes every conversation. Click twice to confirm."])
+  UI.Tooltip(wipe, L["Clear all"], L["Clears the list. Everything stays in History. Click twice to confirm."])
   local rule = panel:CreateTexture(nil, "BORDER")
   rule:SetPoint("TOPLEFT", 1, -48)
   rule:SetPoint("TOPRIGHT", -1, -48)
@@ -1020,7 +1228,7 @@ local function build()
     for _, chip in ipairs(panel.chips) do chip:Hide() end
     close:Hide()
     panel.who:SetFont(UI.TITLE_FONT, 22, "")
-    panel.who:SetWidth(210)
+    panel.who:SetWidth(160)
     panel.state:SetFont(UI.BODY_FONT, 15, "")
     history:SetPoint("TOPLEFT", CHAT_X, -52)
     panel.reply = UI.Button(panel, UI.Upper(L["Reply"]), 64, 32, C.surface, C.text)
@@ -1037,8 +1245,28 @@ local function build()
       picked = nil
       TalkPanel:Follow()
     end)
+    -- History on the Deck: one conversation at a time, older and newer.
+    panel.hist = UI.Button(panel, UI.Upper(L["History"]), 74, 32, C.surface, C.text)
+    panel.hist.label:SetFont(UI.TITLE_FONT, 16, "")
+    panel.hist:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0)
+    panel.hist:SetScript("OnClick", function()
+      TalkPanel.past, picked, replying = 1, nil, false
+      TalkPanel.ShowPast()
+    end)
+    panel.back:ClearAllPoints()
+    panel.back:SetPoint("RIGHT", panel.hist, "LEFT", -6, 0)
+    panel.older = UI.Button(panel, UI.Upper(L["Older"]), 64, 32, C.surface, C.text)
+    panel.newer = UI.Button(panel, UI.Upper(L["Newer"]), 64, 32, C.surface, C.text)
+    panel.close = UI.Button(panel, UI.Upper(L["Close"]), 64, 32, C.gold, C.ground)
+    for _, button in ipairs({ panel.older, panel.newer, panel.close }) do button.label:SetFont(UI.TITLE_FONT, 16, "") end
+    panel.close:SetPoint("TOPRIGHT", -PAD, -7)
+    panel.newer:SetPoint("RIGHT", panel.close, "LEFT", -4, 0)
+    panel.older:SetPoint("RIGHT", panel.newer, "LEFT", -4, 0)
+    panel.older:SetScript("OnClick", function() TalkPanel.past = TalkPanel.past + 1 TalkPanel.ShowPast() end)
+    panel.newer:SetScript("OnClick", function() TalkPanel.past = math.max(1, TalkPanel.past - 1) TalkPanel.ShowPast() end)
+    panel.close:SetScript("OnClick", function() TalkPanel:Follow() end)
     panel.now = UI.Title(panel, 15, C.good, "RIGHT")
-    panel.now:SetPoint("RIGHT", panel.reply, "LEFT", -10, 0)
+    panel.now:SetPoint("RIGHT", panel.hist, "LEFT", -8, 0)
     panel.now:SetText(L["Current"])
     field:SetFont(UI.BODY_FONT, 18, "")
     -- The pad's cursor works in it.
@@ -1050,7 +1278,7 @@ local function build()
       wait = wait + elapsed
       if wait < 1 then return end
       wait = 0
-      if not picked and currentKey() ~= selected then TalkPanel:Follow() end
+      if not picked and not TalkPanel.past and currentKey() ~= selected then TalkPanel:Follow() end
     end)
   end
   panel:Hide()
@@ -1068,6 +1296,7 @@ function TalkPanel:OnEnable()
   self:RegisterMessage(ns.CHANGED, function()
     if not panel then build() end
     if panel and panel:IsShown() then later() end
+    if panel then showPill(ns.MainWindow:Frame()) end
   end)
   C_Timer.After(0.5, build)
 end

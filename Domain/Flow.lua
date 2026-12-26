@@ -5,15 +5,15 @@ local Flow = {}
 ns.Flow = Flow
 
 Flow.STATES = {
-  lead = { expires = 180, answers = true },
+  lead = { quiet = true, answers = true },
   queued = {},
-  invited = { expires = 90 },
+  invited = { quiet = true },
   busy = { answers = true, log = L["is in another group"] },
   payfirst = { expires = 600, answers = true },
   joined = { grouped = true, log = L["joined"] },
   paid = { grouped = true, settled = true },
   left = { expires = 300, answers = true, settled = true, log = L["left the group"] },
-  unpaid = { expires = 300, answers = true, log = L["left without paying"] },
+  unpaid = { quiet = true, answers = true, log = L["left without paying"] },
   ported = { grouped = true, settled = true, log = L["portal open"] },
 }
 

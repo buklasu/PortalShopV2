@@ -45,7 +45,22 @@ local function fillerNote(col)
   end)
 end
 
-local ENTRIES = { { build = priceRow } }
+local STOCK_WIDTH = 50
+
+local function stockRow(key, text)
+  return function(col)
+    local label = UI.Label(col.parent, 14, C.text)
+    label:SetPoint("TOPLEFT", col.x, -(col.y + 8))
+    label:SetText(text)
+    Kit.Field(col.parent, col.x + COLUMN - STOCK_WIDTH, col.y + 1, STOCK_WIDTH,
+      function() return tostring(profile()[key] or 0) end,
+      function(value) profile()[key] = math.max(0, math.min(60, math.floor(tonumber(value) or profile()[key] or 0))) end)
+    col:Take(Kit.FIELD_HEIGHT + 4)
+  end
+end
+
+local ENTRIES = { { build = priceRow }, { build = stockRow("stockWater", L["Water ready to sell, stacks"]) },
+  { build = stockRow("stockFood", L["Food ready to sell, stacks"]) } }
 for _, entry in ipairs(Settings.SUPPLIES) do ENTRIES[#ENTRIES + 1] = entry end
 ENTRIES[#ENTRIES + 1] = { build = fillerNote }
 
@@ -100,4 +115,5 @@ function Supplies.Build(page)
   left:Section(L["Mana"], Settings.MANA)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Card(L["In your bags"], ranks)
+  Kit.Logs(right)
 end

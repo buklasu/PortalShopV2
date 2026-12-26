@@ -34,7 +34,6 @@ local function note(...)
   if ns.Trace then pcall(ns.Trace.Add, "DECK", ...) end
 end
 
-local KEEP = 300              -- own list too: the shop's log pushes old lines out
 local startAt = 0
 
 -- One line for the last trade: seconds since it opened, and what happened.
@@ -50,7 +49,6 @@ local function log(...)
     parts[i] = tostring(value)
   end
   list[#list + 1] = string.format("+%.1f ", GetTime() - startAt) .. table.concat(parts, " | ")
-  while #list > KEEP do table.remove(list, 1) end
 end
 
 local function nameOf(frame)
@@ -128,7 +126,9 @@ end
 
 local COUNTDOWN = 3.1
 local HELD = 0.15            -- the A that pressed Trade has to be let go first
-local CVARS = { CursorCenteredYPos = false, CursorStickyCentering = false, CursorFreelookCentering = false, GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0" }
+local CVARS = { CursorCenteredYPos = false, CursorStickyCentering = false, CursorFreelookCentering = false, GamePadCursorLeftClick = PAD_KEY, GamePadCursorCentering = "0", GamePadCursorAutoDisableSticks = "0",
+  -- ConsolePort turns this off, and then A does nothing while the pointer is centred.
+  GamePadCursorCenteredEmulation = "1" }
 
 local blocker = CreateFrame("Frame", "PortalShopV2SteamDeckBlocker", UIParent)
 local clicker = CreateFrame("Frame", "PortalShopV2SteamDeckTrade", UIParent)
@@ -153,17 +153,18 @@ local QUIET_AFTER = 0.6
 
 local JUMP_KEY = "PADDRIGHT"
 
-local function holdJump()
+local function holdJump(free)
   if InCombatLockdown() then return end
-  SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton")
+  if not free then SetOverrideBindingClick(quiet, false, PAD_KEY, quiet:GetName(), "LeftButton") end
   SetOverrideBindingClick(quiet, false, JUMP_KEY, quiet:GetName(), "LeftButton")
 end
 
 -- With the Accept window up, Steam moves the pointer from the centre onto Accept
 -- with the right of the D-pad (Steam's own binding, no addon can). The spell on
 -- it stays quiet until the trade is over.
-local function holdPad()
-  holdJump()
+local function holdPad(free)
+  if free then ClearOverrideBindings(quiet) end
+  holdJump(free)
   if not InCombatLockdown() then SetOverrideBindingClick(quiet, true, JUMP_KEY, quiet:GetName(), "LeftButton") end
 end
 
@@ -295,6 +296,57 @@ local function letGo()
   if SetGamePadCursorControl then pcall(SetGamePadCursorControl, true) end
 end
 
+-- Ways to make A a click on Accept. The one that worked last is first; an A
+-- that did nothing brings the next.
+--   free: nothing of ours on A.   stay: the pointer stays the centred one.
+local WAYS = {
+  { name = "free", free = true },
+  { name = "centred", stay = true },
+  { name = "quiet" },
+}
+local NO_CLICK_AFTER = 0.35
+local aim                      -- puts the pointer on Accept again
+local clickedAt = 0
+
+local function way()
+  return WAYS[ns.db.global.acceptWay or 1] or WAYS[1]
+end
+
+local function nextWay()
+  ns.db.global.acceptWay = (ns.db.global.acceptWay or 1) % #WAYS + 1
+  log("next-way", way().name)
+end
+
+-- Sees A without taking it.
+local ears = CreateFrame("Frame", "PortalShopV2SteamDeckEars", UIParent)
+if ears.SetPropagateKeyboardInput then pcall(ears.SetPropagateKeyboardInput, ears, true) end
+if ears.EnableGamePadButton then ears:EnableGamePadButton(false) end
+
+local function hear(isOn)
+  if ears.EnableGamePadButton and not InCombatLockdown() then pcall(ears.EnableGamePadButton, ears, isOn) end
+end
+
+local function pressedA(_, key)
+  if key ~= PAD_KEY or not pointing then return end
+  local mine, at = round, GetTime()
+  local there = onAccept()
+  log("A", way().name, pointer(), there and "on accept" or "beside",
+    "control " .. tostring(select(2, pcall(function() return IsGamePadCursorControlEnabled() end))))
+  C_Timer.After(NO_CLICK_AFTER, function()
+    if mine ~= round or not pointing or accepted or not aim then return end
+    if clickedAt < at - 0.1 then
+      nextWay()
+      aim()
+    elseif not onAccept() then
+      aim()
+    else
+      log("clicked, no accept")
+    end
+  end)
+end
+pcall(ears.SetScript, ears, "OnGamePadButtonDown", pressedA)
+SteamDeck.PressedA = pressedA
+
 local function pointerOn()
   if pointing or not on() or InCombatLockdown() then return end
   pointing = true
@@ -308,11 +360,13 @@ local function pointerOn()
   C_Timer.After(HELD, function()
     if not still() then return end
     -- Again: ConsolePort puts its own back once its cursor is gone.
-    holdPad()
+    holdPad(way().free)
+    hear(true)
     letGo()
     local ok, control = pcall(function() return IsGamePadCursorControlEnabled() end)
     local read, key = pcall(GetCVar, "GamePadCursorLeftClick")
-    log("pointer-on", pointer(), "control " .. tostring(ok and control), "A key " .. tostring(read and key))
+    log("pointer-on", pointer(), "control " .. tostring(ok and control), "A key " .. tostring(read and key),
+      "way " .. way().name, "emulation " .. tostring(select(2, pcall(GetCVar, "GamePadCursorCenteredEmulation"))))
     moveAside()
     local try
     -- Not in the middle at the first go now and then, mostly after the trackpad.
@@ -324,14 +378,30 @@ local function pointerOn()
       centre(y)
       C_Timer.After(CENTER_TIME, function()
         if not still() then return end
-        letGo()
-        pcall(SetCVar, "GamePadCursorCentering", "0")
+        if not way().stay then
+          letGo()
+          pcall(SetCVar, "GamePadCursorCentering", "0")
+        end
         C_Timer.After(0.05, function()
           if not still() then return end
           log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y))
           try(before and left - 1 or 0)
         end)
       end)
+    end
+    aim = function()
+      holdPad(way().free)
+      if way().stay then
+        local _, _, y = onAccept()
+        if y then
+          centre(y)
+          C_Timer.After(CENTER_TIME, function() if still() then ns.TradeGuide:Ready(onAccept()) end end)
+        end
+        return
+      end
+      letGo()
+      pcall(SetCVar, "GamePadCursorCentering", "0")
+      try(TRIES)
     end
     C_Timer.After(0.03, function() try(TRIES) end)
   end)
@@ -341,7 +411,8 @@ local function pointerOff()
   putBack()
   ns.TradeGuide:Ready(false)
   if not pointing then return end
-  pointing = false
+  pointing, aim = false, nil
+  hear(false)
   log("pointer-off", pointer())
   if SetGamePadCursorControl then pcall(SetGamePadCursorControl, false) end
   if SetGamePadFreeLook then pcall(SetGamePadFreeLook, true) end
@@ -425,6 +496,7 @@ function SteamDeck:Accepted(_, mine, theirs)
   if not on() then return end
   log("accept", mine == 1 and "YOU ACCEPTED" or "not yet", theirs == 1 and "they accepted" or "they wait")
   accepted = mine == 1
+  if accepted and pointing then log("worked", way().name) end
   if accepted then
     presses = 0
     freeClicker()
@@ -452,6 +524,7 @@ end
 function SteamDeck:Click(_, button)
   if not on() or not loud then return end
   log("click", button, pointer(), pointing and "pointer up" or "pointer down")
+  if button == "LeftButton" then clickedAt = GetTime() end
   if not pointing or button ~= "LeftButton" then return end
   -- Cancel is as far right of the middle as Accept is left of it, and the game
   -- says nothing when it is pressed.
