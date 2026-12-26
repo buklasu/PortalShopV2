@@ -226,28 +226,49 @@ local function warned()
   return icon ~= nil and icon:IsShown() == true
 end
 
-local lastMeasure
+-- The game's own texts, for a client that does not give them to addons.
+local ASK = "Are you sure you want to accept this trade?"
+local CHANGED = "%s has changed their trade offer. Please ensure you are receiving the correct items and gold."
+local GOLD = "Warning: Be wary of accepting gold from unknown or suspicious sources. If the provider is engaged in Real Money Transactions, you could put your account at risk of closure. Please see the following support article for more information: https://support.blizzard.com/help/article/379634"
+local LINE = 13.6             -- one line of them on the Steam Deck, when it cannot be measured
+
+local lastMeasure, trouble
+local function size(font, text, lines)
+  local ok, high = pcall(function()
+    local value = tall(font, text)
+    if ns.IsSecret(value) or value < 5 or value > 300 then error("height " .. (ns.IsSecret(value) and "secret" or tostring(value))) end
+    return value + 0
+  end)
+  if ok then return high end
+  if trouble ~= tostring(high) then
+    trouble = tostring(high)
+    note("not measured", font, trouble)
+  end
+  return lines * LINE
+end
+
+local function partner()
+  local ok, who = pcall(function()
+    local name = GetUnitName and GetUnitName("NPC") or UnitName("NPC")
+    if name and not ns.IsSecret(name) then return name end
+    local trade = ns.Trade:Current()
+    return trade and trade.name
+  end)
+  return ok and who and not ns.IsSecret(who) and who or "Someone Someone"
+end
+
 local function measured()
-  if not profile().steamDeck or not TRADE_ACCEPT_CONFIRMATION or not TRADE_WARNING_CHANGED_OFFER or not TRADE_RMT_WARNING then
-    return nil
-  end
+  if not profile().steamDeck then return nil end
   local changed, gold = warned(), (GetTargetTradeMoney and GetTargetTradeMoney() or 0) > 0
-  local high, more = WINDOW + tall("GameFontHighlight", TRADE_ACCEPT_CONFIRMATION), 0
-  if changed then
-    local who = GetUnitName and GetUnitName("NPC") or UnitName("NPC")
-    if not who or ns.IsSecret(who) then
-      local trade = ns.Trade:Current()
-      who = trade and trade.name or PLAYER or ""
-    end
-    more = GAP + tall("GameFontRed", string.format(TRADE_WARNING_CHANGED_OFFER, who))
-  end
-  if gold then high = high + GAP + tall("GameFontNormal", TRADE_RMT_WARNING) end
-  if high < 100 or high + more > 500 then return nil end
+  local high, more = WINDOW + size("GameFontHighlight", TRADE_ACCEPT_CONFIRMATION or ASK, 1), 0
+  if changed then more = GAP + size("GameFontRed", string.format(TRADE_WARNING_CHANGED_OFFER or CHANGED, partner()), 3) end
+  if gold then high = high + GAP + size("GameFontNormal", TRADE_RMT_WARNING or GOLD, 8) end
   local y = UIParent:GetHeight() / 2 - high / 2 + ACCEPT_UP
   -- Where it was in all the trades that worked, unless the fonts are others now.
   local _, usual = usualSpot()
   if gold and usual and math.abs(usual - CHANGED_DOWN - y) <= CLOSE then y = usual - CHANGED_DOWN end
-  local line = math.floor(high) .. "+" .. math.floor(more) .. " accept " .. math.floor(y - more / 2) .. (changed and " changed" or "") .. (gold and " gold" or "")
+  local line = math.floor(high) .. "+" .. math.floor(more) .. " accept " .. math.floor(y - more / 2)
+    .. (changed and " changed" or "") .. (gold and " gold" or "")
   if line ~= lastMeasure then
     lastMeasure = line
     note("window", line)
@@ -258,6 +279,10 @@ end
 local function spot()
   local ok, exactX, exactY = pcall(measured)
   if ok and exactX then return exactX, exactY end
+  if not ok and trouble ~= tostring(exactX) then
+    trouble = tostring(exactX)
+    note("spot", trouble)
+  end
   local x, y = usualSpot()
   if offerChanged() then y = y - CHANGED_DOWN end
   return x, y

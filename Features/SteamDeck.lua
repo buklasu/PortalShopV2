@@ -275,6 +275,38 @@ local function holdOne(frame, screen)
   end
 end
 
+-- For the log: what jumped all the same.
+local places = {}
+
+local function remember()
+  places = {}
+  pcall(function()
+    for _, frame in ipairs({ UIParent:GetChildren() }) do
+      pcall(function()
+        if frame:IsForbidden() or not frame:IsVisible() or frame.portalShopAccept then return end
+        local left, width = frame:GetLeft(), frame:GetWidth()
+        if left and width > 30 then places[frame] = left * frame:GetEffectiveScale() end
+      end)
+    end
+  end)
+end
+
+local function whatJumped()
+  local names = {}
+  for frame, left in pairs(places) do
+    pcall(function()
+      local by = (frame:GetLeft() * frame:GetEffectiveScale() - left) / UIParent:GetEffectiveScale()
+      if math.abs(by) > 3 then
+        local point, to, at = frame:GetPoint(1)
+        names[#names + 1] = nameOf(frame) .. " " .. math.floor(by + 0.5) .. " " .. tostring(point) .. ">" .. nameOf(to) .. ":" .. tostring(at)
+          .. (frame:IsProtected() and " protected" or "")
+      end
+    end)
+  end
+  places = {}
+  for i = 1, #names, 6 do log("jumped", table.concat(names, "; ", i, math.min(i + 5, #names))) end
+end
+
 local function holdOthers()
   held = {}
   if not wider then return end
@@ -332,6 +364,7 @@ local function moveAside()
   for i = 1, UIParent:GetNumPoints() do points[i] = { UIParent:GetPoint(i) } end
   if #points == 0 then return log("aside", "no points") end
   before = points
+  remember()
   local left, right = false, false
   for _, point in ipairs(points) do
     left = left or string.find(point[1], "LEFT", 1, true) ~= nil
@@ -346,6 +379,7 @@ local function moveAside()
   end
   holdOthers()
   ns.TradeGuide.Follow()
+  if wider then C_Timer.After(0.1, function() if before then whatJumped() end end) end
   log("aside", wider and "wider" or "moved", #points .. " points", "left " .. math.floor((UIParent:GetLeft() or 0) + 0.5))
 end
 
