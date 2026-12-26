@@ -201,6 +201,7 @@ end
 -- same fonts and width are measured here. "Changed their trade offer" alone is
 -- three lines on the Deck and pushed Accept from under the pointer.
 local WINDOW, GAP, TEXT_WIDTH, ACCEPT_UP = 92, 8, 320, 27
+local CLOSE = 12
 local rulers = {}
 
 local function tall(font, text)
@@ -230,23 +231,27 @@ local function measured()
     return nil
   end
   local changed, gold = warned(), (GetTargetTradeMoney and GetTargetTradeMoney() or 0) > 0
-  local high = WINDOW + tall("GameFontHighlight", TRADE_ACCEPT_CONFIRMATION)
+  local high, more = WINDOW + tall("GameFontHighlight", TRADE_ACCEPT_CONFIRMATION), 0
   if changed then
     local who = GetUnitName and GetUnitName("NPC") or UnitName("NPC")
     if not who or ns.IsSecret(who) then
       local trade = ns.Trade:Current()
       who = trade and trade.name or PLAYER or ""
     end
-    high = high + GAP + tall("GameFontRed", string.format(TRADE_WARNING_CHANGED_OFFER, who))
+    more = GAP + tall("GameFontRed", string.format(TRADE_WARNING_CHANGED_OFFER, who))
   end
   if gold then high = high + GAP + tall("GameFontNormal", TRADE_RMT_WARNING) end
-  if high < 100 or high > 500 then return nil end
-  local line = math.floor(high) .. (changed and " changed" or "") .. (gold and " gold" or "")
+  if high < 100 or high + more > 500 then return nil end
+  local y = UIParent:GetHeight() / 2 - high / 2 + ACCEPT_UP
+  -- Where it was in all the trades that worked, unless the fonts are others now.
+  local _, usual = usualSpot()
+  if gold and usual and math.abs(usual - CHANGED_DOWN - y) <= CLOSE then y = usual - CHANGED_DOWN end
+  local line = math.floor(high) .. "+" .. math.floor(more) .. " accept " .. math.floor(y - more / 2) .. (changed and " changed" or "") .. (gold and " gold" or "")
   if line ~= lastMeasure then
     lastMeasure = line
     note("window", line)
   end
-  return UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE, UIParent:GetHeight() / 2 - high / 2 + ACCEPT_UP
+  return UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE, y - more / 2
 end
 
 local function spot()

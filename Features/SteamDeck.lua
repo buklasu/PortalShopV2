@@ -234,7 +234,12 @@ end
 -- just left of the middle. A short push of the stick to the left is all that is
 -- left to do then.
 local CENTER_TIME = 0.1
-local TRIES = 3
+local TRIES = 40
+-- After the trackpad the game does not centre until a button of the pad is
+-- pressed: it is asked again and again, slower after a while, for as long as the
+-- window is there. Your own hand on the trackpad ends it.
+local QUICK_TRIES, SLOW = 5, 0.4
+local BY_HAND = 25
 
 -- The Accept window hangs from the middle of the interface, with Accept left of
 -- it, and the pointer can only be put in the middle of the screen. So the whole
@@ -369,6 +374,16 @@ local function pointerOn()
       "way " .. way().name, "emulation " .. tostring(select(2, pcall(GetCVar, "GamePadCursorCenteredEmulation"))))
     moveAside()
     local try
+    local lastX, lastY
+    local function byHand()
+      local scale = UIParent:GetEffectiveScale()
+      local px, py = GetCursorPosition()
+      px, py = (px or 0) / scale, (py or 0) / scale
+      local moved = lastX and (math.abs(px - lastX) > BY_HAND or math.abs(py - lastY) > BY_HAND)
+        and math.abs(px - UIParent:GetWidth() / 2) > 3
+      lastX, lastY = px, py
+      return moved
+    end
     -- Not in the middle at the first go now and then, mostly after the trackpad.
     function try(left)
       if not still() then return end
@@ -384,8 +399,14 @@ local function pointerOn()
         end
         C_Timer.After(0.05, function()
           if not still() then return end
-          log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y))
-          try(before and left - 1 or 0)
+          local slow = TRIES - left >= QUICK_TRIES
+          if not slow then log("centred", pointer(), "accept " .. math.floor(x) .. "," .. math.floor(y)) end
+          if byHand() then
+            log("by hand", pointer())
+            return
+          end
+          if not before then return try(0) end
+          if slow and not onAccept() then C_Timer.After(SLOW, function() try(left - 1) end) else try(left - 1) end
         end)
       end)
     end
