@@ -774,7 +774,109 @@ end
 
 -- Answering yourself --------------------------------------------------------
 
+-- The pad's cursor waits on Send while you write and after that, so A sends
+-- instead of pressing whatever it stood on.
+local function cursorToSend()
+  C_Timer.After(0.05, function()
+    local addon = ConsolePort
+    if not ns.db.profile.steamDeck or type(addon) ~= "table" or not addon.SetCursorNode or InCombatLockdown() then return end
+    if not panel.send or not panel.send:IsVisible() or ns.Trade:Lately(0) then return end
+    pcall(addon.SetCursorNode, addon, panel.send, nil, true)
+  end)
+end
+
+-- Buttons that move or wipe things are for the mouse only: too easy to hit with
+-- A by mistake.
+local function mouseOnly(button)
+  pcall(button.SetAttribute, button, "nodeignore", true)
+end
+
+-- One word of what you wrote, picked with a click: what you say or type next
+-- comes in its place, one word or five.
+local picked
+
+function TalkPanel.Picked()
+  return picked
+end
+
+-- From and to of the word at a place in the text, without the comma after it.
+local function wordAt(text, at)
+  local from, to = at, at
+  while from > 0 and not string.find(string.sub(text, from, from), "%s") do from = from - 1 end
+  while to < #text and not string.find(string.sub(text, to + 1, to + 1), "%s") do to = to + 1 end
+  while to > from and string.find(string.sub(text, to, to), "[%.,!%?:;]") do to = to - 1 end
+  while from < to and string.find(string.sub(text, from + 1, from + 1), "[%(\"]") do from = from + 1 end
+  if to <= from then return nil end
+  return from, to
+end
+
+function TalkPanel.Mark()
+  if picked and not picked.changed then field:HighlightText(picked.from, picked.to) end
+end
+
+local function pickWord()
+  local text, at = field:GetText() or "", field:GetCursorPosition() or 0
+  picked = nil
+  if at >= #text or not field:HasFocus() then return end
+  local from, to = wordAt(text, at)
+  if not from then return end
+  picked = { before = text, from = from, to = to, word = string.sub(text, from + 1, to) }
+  TalkPanel.Mark()
+end
+
+local function put(text, at)
+  field.quiet = true
+  field:SetText(text)
+  field:SetCursorPosition(at)
+  field.quiet = nil
+end
+
+-- The new words are in. Spoken ones come as a sentence of their own ("Portal."):
+-- in the middle of yours they lose the big letter and the full stop.
+function TalkPanel.Tidy()
+  local was = picked
+  picked = nil
+  if not was or not was.changed then return end
+  local head, tail = string.sub(was.before, 1, was.from), string.sub(was.before, was.to + 1)
+  local text = field:GetText() or ""
+  if #text < #head + #tail or string.sub(text, 1, #head) ~= head or string.sub(text, #text - #tail + 1) ~= tail then return end
+  local new = strtrim(string.sub(text, #head + 1, #text - #tail))
+  if was.spoken then
+    if tail ~= "" and not string.find(was.word, "[%.!%?]$") then new = string.gsub(new, "[%.!%?]+$", "") end
+    local first, second = string.sub(new, 1, 1), string.sub(new, 2, 2)
+    if string.find(was.word, "^%l") and string.find(first, "%u") and string.find(second, "%l") then
+      new = string.lower(first) .. string.sub(new, 2)
+    end
+  end
+  put(head .. new .. tail, #head + #new)
+  keepDraft()
+end
+
+-- B: the picked word, or one character before the cursor.
+function TalkPanel.Erase()
+  local text = field:GetText() or ""
+  local from, to
+  local whole = picked ~= nil and not picked.changed
+  if whole then
+    from, to = picked.from, picked.to
+  else
+    to = math.min(field:GetCursorPosition() or #text, #text)
+    from = math.max(0, to - 1)
+    -- A letter like "\197\130" is two bytes long.
+    while from > 0 and string.find(string.sub(text, from + 1, from + 1), "[\128-\191]") do from = from - 1 end
+  end
+  picked = nil
+  if to <= from then return end
+  local head, tail = string.sub(text, 1, from), string.sub(text, to + 1)
+  -- One space is enough where the word was.
+  if whole and (head == "" or string.find(head, "%s$")) and string.find(tail, "^%s") then tail = string.gsub(tail, "^%s+", "") end
+  put(head .. tail, #head)
+  keepDraft()
+  TalkPanel:Refresh()
+end
+
 local function sendTyped()
+  TalkPanel.Tidy()
   local text = field:GetText()
   -- To the one it was written to, whoever is picked by now.
   local talk = draftOf
@@ -787,6 +889,7 @@ local function sendTyped()
   end
   ns.Voice.Sent()
   TalkPanel:Refresh()
+  cursorToSend()
 end
 TalkPanel.SendTyped = sendTyped
 
@@ -1108,6 +1211,7 @@ local function buildQuick()
     button:SetPoint("LEFT", x, 0)
     x = x + width + 4
     button:SetScript("OnClick", function() quickAction(action[1]) end)
+    if action[1] == "forget" then mouseOnly(button) end
     UI.Tooltip(button, action[2], action[3])
   end
   panel.quick = quick
@@ -1140,8 +1244,23 @@ local function buildInput()
         hear(false)
       end
     end)
-    field:HookScript("OnEditFocusGained", function() hear(true) end)
-    field:HookScript("OnEditFocusLost", function() hear(false) end)
+    field:HookScript("OnEditFocusGained", function()
+      hear(true)
+      cursorToSend()
+    end)
+    field:HookScript("OnGamePadButtonUp", function(self, button)
+      local mine = self:HasFocus() and ns.Voice.PadUp(button)
+      if not InCombatLockdown() and self.SetPropagateKeyboardInput then
+        pcall(self.SetPropagateKeyboardInput, self, not mine)
+        C_Timer.After(0, function()
+          if not InCombatLockdown() then pcall(self.SetPropagateKeyboardInput, self, false) end
+        end)
+      end
+    end)
+    field:HookScript("OnEditFocusLost", function()
+      hear(false)
+      picked = nil
+    end)
     field:HookScript("OnShow", function(self) hear(self:HasFocus()) end)
     hear(false)
   end
@@ -1155,7 +1274,21 @@ local function buildInput()
       return
     end
     fitField()
+    local written = not ns.Templates.IsBlank(text)
+    if written and not self.written and self:HasFocus() then cursorToSend() end
+    self.written = written
+    if picked and not self.quiet and text ~= picked.before then
+      local mine = picked
+      mine.changed, mine.at = true, GetTime()
+      C_Timer.After(0.7, function()
+        if picked == mine and GetTime() - mine.at >= 0.65 then TalkPanel.Tidy() end
+      end)
+    end
     if keepDraft() then ns.Changed() end
+  end)
+  field:HookScript("OnMouseUp", function(_, button)
+    -- A moment later: the game puts its own cursor there first.
+    if button == "LeftButton" then C_Timer.After(0, pickWord) end
   end)
   field:SetScript("OnEnterPressed", sendTyped)
   field:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -1293,6 +1426,7 @@ local function buildSides()
     button.label:SetPoint("CENTER")
     button.label:SetText(item[2])
     button:SetScript("OnClick", function() TalkPanel:SetSide(item[1]) end)
+    mouseOnly(button)
     UI.Tooltip(button, item[4])
     panel.sides[item[1]] = button
     x = x + item[3] + 4
@@ -1383,6 +1517,7 @@ local function build()
       end
     end)
   end)
+  mouseOnly(wipe)
   UI.Tooltip(wipe, L["Clear all"], L["Clears the list. Everything stays in History. Click twice to confirm."])
   local rule = panel:CreateTexture(nil, "BORDER")
   rule:SetPoint("TOPLEFT", 1, -48)

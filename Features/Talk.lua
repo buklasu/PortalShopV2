@@ -23,6 +23,31 @@ local function echoId(name, text)
   return ((string.match(key, "^([^%-]+)")) or key) .. "\n" .. (text or "")
 end
 
+-- What you sent, coming back from the server. Swear words come back as "!@#$",
+-- as long as they were: still the same message.
+local function echoOf(to, text)
+  local echo = echoes[echoId(to, text)]
+  if echo then return echo end
+  local head = echoId(to, "")
+  for id, one in pairs(echoes) do
+    if #id == #head + #text and string.sub(id, 1, #head) == head then
+      local same, masked = true, false
+      for i = 1, #text do
+        local a, b = string.sub(text, i, i), string.sub(id, #head + i, #head + i)
+        if a ~= b then
+          masked = true
+          if not string.find(a, "[!@#%$%%%^&%*]") then
+            same = false
+            break
+          end
+        end
+      end
+      if same and masked then return one end
+    end
+  end
+  return nil
+end
+
 local function store()
   local global = ns.db.global
   global.talk = global.talk or {}
@@ -322,7 +347,7 @@ end
 function Talk:CHAT_MSG_WHISPER_INFORM(_, text, to)
   text, to = ns.Text(text), ns.Text(to)
   if not text or not to or ns.Tavern.Owns(ns.Key(to)) then return end
-  local echo = echoes[echoId(to, text)]
+  local echo = echoOf(to, text)
   if echo and GetTime() - echo.at < ECHO_SECONDS * 6 then return end
   local talk = Talk.Get(ns.Key(to))
   if talk then
@@ -352,7 +377,7 @@ local function hideOutgoing(_, _, text, to)
   if ns.db.profile.talkHideChat == false then return false end
   text, to = ns.Text(text), ns.Text(to)
   if not text or not to then return false end
-  local echo = echoes[echoId(to, text)]
+  local echo = echoOf(to, text)
   return echo ~= nil and GetTime() - echo.at < ECHO_SECONDS * 6
 end
 

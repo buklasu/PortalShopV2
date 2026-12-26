@@ -1539,3 +1539,5 @@ L["got less than they paid for, the rest is still to come"] = true
 L["%s - paid, but %d stack is not in yet."] = true
 L["%s - paid, but %d stacks are not in yet."] = true
 L["you changed their city"] = true
+L["Sending in %.1f s   X send   B erase, hold: all"] = true
+L["X send   B erase, hold: all   Y fix"] = true

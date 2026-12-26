@@ -54,10 +54,10 @@ function Voice.Status()
   if phase == "listen" then return L["Listening..."], C.bad end
   if phase == "work" then return L["Writing it down..."], C.gold end
   if phase == "count" then
-    return string.format(L["Sending in %.1f s   X send   B delete   Y fix"], math.max(0, deadline - GetTime())), C.gold
+    return string.format(L["Sending in %.1f s   X send   B erase, hold: all"], math.max(0, deadline - GetTime())), C.gold
   end
   if phase == "fix" then return string.format(L["Hold %s and say the last word again   X send"], talkButton()), C.gold end
-  if phase == "ready" then return L["X send   B delete   Y fix"], C.good end
+  if phase == "ready" then return L["X send   B erase, hold: all   Y fix"], C.good end
   return string.format(L["Hold %s and speak to %s"], talkButton(), who), C.gold
 end
 
@@ -123,7 +123,14 @@ local function hold()
   if not key or not box or not box:IsVisible() then return end
   if not box:HasFocus() then box:SetFocus() end
   saidTo = key
-  if phase ~= "fix" then toEnd() end
+  -- A word is picked: what you say now comes in its place.
+  local picked = ns.TalkPanel.Picked()
+  if picked then
+    picked.spoken = true
+    ns.TalkPanel.Mark()
+  elseif phase ~= "fix" then
+    toEnd()
+  end
   -- Theirs would say "to Party" now.
   if WowVoiceIndicator then WowVoiceIndicator:Hide() end
   if phase == "fix" then return end
@@ -137,18 +144,31 @@ local function idle()
   enter(nil)
 end
 
+-- True when the last thing you said was a word in the middle of the text.
+local function fixedWord()
+  local picked = ns.TalkPanel.Picked()
+  if not picked or not picked.spoken then return false end
+  ns.TalkPanel.Tidy()
+  return true
+end
+
 -- What the app tells its addon, by keys that type nothing. They come here while
 -- our box has the focus.
 local SIGNALS = {
   F5 = function()
     if not hasText() then return end
+    -- You were only putting a word right: it goes when you say so.
+    if fixedWord() then return enter("ready") end
     local db = type(WowVoiceDB) == "table" and WowVoiceDB or {}
     -- You went to someone else while speaking: then it never goes by itself.
     if db.mode == "wait" or key ~= saidTo then return enter("ready") end
     deadline = GetTime() + (tonumber(db.countdown) or 2)
     enter("count")
   end,
-  F6 = function() if key == saidTo and phase ~= "fix" and phase ~= "ready" then send() end end,
+  F6 = function()
+    if fixedWord() then return enter("ready") end
+    if key == saidTo and phase ~= "fix" and phase ~= "ready" then send() end
+  end,
   F7 = function() if hasText() then enter("fix") end end,
   F8 = function()
     local text = field():GetText() or ""
@@ -167,6 +187,9 @@ local function onKey(_, pressed)
   if act then act() end
 end
 
+local HOLD_B = 0.5
+local held
+
 -- A sends too once you have spoken, as in their own box, but never in a trade:
 -- there it is Trade and Accept. True when the button was for the box.
 function Voice.Pad(button)
@@ -175,10 +198,32 @@ function Voice.Pad(button)
     send()
     return true
   elseif button == "PAD2" then
-    drop()
+    if phase == "count" then enter("ready") end
+    if not hasText() then
+      drop()
+      return true
+    end
+    local mine = {}
+    held = mine
+    C_Timer.After(HOLD_B, function()
+      if held ~= mine then return end
+      held = nil
+      drop()
+    end)
     return true
   end
   return false
+end
+
+-- A short B takes the picked word or one character away, a long one all of it.
+function Voice.PadUp(button)
+  if button ~= "PAD2" then return button == "PAD3" end
+  if held then
+    held = nil
+    ns.TalkPanel.Erase()
+    if key then enter(hasText() and "ready" or nil) end
+  end
+  return true
 end
 
 -- Their button may get its script again (that drops hooks), so this looks each time.
