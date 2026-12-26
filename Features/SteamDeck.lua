@@ -242,18 +242,88 @@ local QUICK_TRIES, SLOW = 5, 0.4
 local BY_HAND = 25
 
 -- The Accept window hangs from the middle of the interface, with Accept left of
--- it, and the pointer can only be put in the middle of the screen. So the whole
--- interface goes to the right by that much until the window is gone.
+-- it, and the pointer can only be put in the middle of the screen. So the middle
+-- of the interface goes to the right by that much until the window is gone: the
+-- interface gets wider on the right side only, and what hangs on its left (the
+-- shop, the conversations, the trade) does not move at all.
 local ASIDE = 68
 local before                  -- where the interface was
+local wider = false           -- made wider, not moved as a whole
 local asideTill = 0
+
+-- What other addons hang on its middle or right side goes back by as much, so
+-- that stands still too. The game's own frames are left alone.
+local held = {}
+
+local function theirs(frame)
+  local name = frame:GetName()
+  if not name then return true end
+  if string.find(name, "^ConsolePort") or string.find(name, "^PortalShopV2SteamDeck") then return false end
+  return not (issecurevariable and issecurevariable(name))
+end
+
+local function holdOne(frame, screen)
+  if frame.IsForbidden and frame:IsForbidden() then return end
+  if frame.portalShopAccept or not frame:IsShown() or not theirs(frame) then return end
+  local ratio = screen / frame:GetEffectiveScale()
+  for i = 1, frame:GetNumPoints() do
+    local point, to, at, x, y = frame:GetPoint(i)
+    if point and to == UIParent then
+      local share = string.find(at, "LEFT", 1, true) and 0 or string.find(at, "RIGHT", 1, true) and 2 or 1
+      if share > 0 then held[#held + 1] = { frame, point, at, x, y, x - ASIDE * share * ratio } end
+    end
+  end
+end
+
+local function holdOthers()
+  held = {}
+  if not wider then return end
+  local screen, failed = UIParent:GetEffectiveScale(), 0
+  for _, frame in ipairs({ UIParent:GetChildren() }) do
+    if not pcall(holdOne, frame, screen) then failed = failed + 1 end
+  end
+  local done = 0
+  for _, one in ipairs(held) do
+    one.done = pcall(one[1].SetPoint, one[1], one[2], UIParent, one[3], one[6], one[5])
+    if one.done then done = done + 1 end
+  end
+  log("still", done .. " of " .. #held, "unread " .. failed)
+end
+
+local function letOthersGo()
+  for _, one in ipairs(held) do
+    if one.done then
+      pcall(function()
+        for i = 1, one[1]:GetNumPoints() do
+          local point, to, _, x = one[1]:GetPoint(i)
+          -- Moved by its own addon since: that place is the right one.
+          if point == one[2] and to == UIParent and math.abs(x - one[6]) < 0.5 then
+            one[1]:SetPoint(point, UIParent, one[3], one[4], one[5])
+            return
+          end
+        end
+      end)
+    end
+  end
+  held = {}
+end
 
 local function putBack()
   if not before or InCombatLockdown() then return end
   local points = before
-  before, asideTill = nil, GetTime() + 0.3
+  before, wider, asideTill = nil, false, GetTime() + 0.3
   UIParent:ClearAllPoints()
   for _, point in ipairs(points) do UIParent:SetPoint(unpack(point, 1, 5)) end
+  letOthersGo()
+end
+
+-- As wide as it is outside a trade, and how far its middle is off.
+function SteamDeck.Width()
+  return UIParent:GetWidth() - (wider and ASIDE * 2 or 0)
+end
+
+function SteamDeck.Middle()
+  return wider and ASIDE or 0
 end
 
 local function moveAside()
@@ -262,11 +332,21 @@ local function moveAside()
   for i = 1, UIParent:GetNumPoints() do points[i] = { UIParent:GetPoint(i) } end
   if #points == 0 then return log("aside", "no points") end
   before = points
+  local left, right = false, false
+  for _, point in ipairs(points) do
+    left = left or string.find(point[1], "LEFT", 1, true) ~= nil
+    right = right or string.find(point[1], "RIGHT", 1, true) ~= nil
+  end
+  -- Switched off in the settings: the whole interface goes, as it used to.
+  wider = left and right and ns.db.profile.acceptStill ~= false
   UIParent:ClearAllPoints()
   for _, point in ipairs(points) do
-    UIParent:SetPoint(point[1], point[2], point[3], (point[4] or 0) + ASIDE, point[5] or 0)
+    local by = not wider and ASIDE or string.find(point[1], "RIGHT", 1, true) and ASIDE * 2 or 0
+    UIParent:SetPoint(point[1], point[2], point[3], (point[4] or 0) + by, point[5] or 0)
   end
-  log("aside", #points .. " points", "left " .. math.floor((UIParent:GetLeft() or 0) + 0.5))
+  holdOthers()
+  ns.TradeGuide.Follow()
+  log("aside", wider and "wider" or "moved", #points .. " points", "left " .. math.floor((UIParent:GetLeft() or 0) + 0.5))
 end
 
 -- How far the interface stands from its place, for reading the mouse. A moment
@@ -380,7 +460,7 @@ local function pointerOn()
       local px, py = GetCursorPosition()
       px, py = (px or 0) / scale, (py or 0) / scale
       local moved = lastX and (math.abs(px - lastX) > BY_HAND or math.abs(py - lastY) > BY_HAND)
-        and math.abs(px - UIParent:GetWidth() / 2) > 3
+        and math.abs(px - SteamDeck.Width() / 2) > 3
       lastX, lastY = px, py
       return moved
     end

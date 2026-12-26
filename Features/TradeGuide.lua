@@ -39,6 +39,7 @@ end
 local function build()
   glow = CreateFrame("Frame", nil, UIParent)
   glow:SetFrameStrata("TOOLTIP")
+  glow.portalShopAccept = true
   glow:EnableMouse(false)
   glow.sides = {}
   for i = 1, 4 do glow.sides[i] = glow:CreateTexture(nil, "OVERLAY") end
@@ -71,7 +72,7 @@ end
 -- The game centres that window, or (older layout) hangs it from the top. Which
 -- one it is shows from where the mouse was when you pressed Accept.
 local function spots()
-  local width, height = UIParent:GetSize()
+  local width, height = ns.SteamDeck.Width(), UIParent:GetHeight()
   return {
     center = { width / 2 - LEFT_OF_MIDDLE, height / 2 - DIALOG_HEIGHT / 2 + 27 },
     top = { width / 2 - LEFT_OF_MIDDLE, height - FROM_TOP - DIALOG_HEIGHT + 27 },
@@ -188,7 +189,7 @@ local function usualSpot()
     end
     -- Side to side the game always centres that window; only its height is
     -- learned from your clicks, which are never right in the middle.
-    local x = UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE
+    local x = ns.SteamDeck.Width() / 2 - LEFT_OF_MIDDLE
     if math.abs(known[1] - x) <= ACCEPT_WIDTH / 2 + 10 then return x, middle(clicks()) or known[2] end
     return known[1], known[2]
   end
@@ -251,7 +252,7 @@ local function measured()
     lastMeasure = line
     note("window", line)
   end
-  return UIParent:GetWidth() / 2 - LEFT_OF_MIDDLE, y - more / 2
+  return ns.SteamDeck.Width() / 2 - LEFT_OF_MIDDLE, y - more / 2
 end
 
 local function spot()
@@ -339,7 +340,12 @@ local function showAccept()
   local x, y = spot()
   light(READY)
   glow:SetSize(ACCEPT_WIDTH + MARGIN, ACCEPT_HEIGHT + MARGIN)
-  glow:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+  glow:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x + ns.SteamDeck.Middle(), y)
+end
+
+-- The Accept window has just moved: its frame goes with it.
+function TradeGuide.Follow()
+  if glow and glow:IsShown() and presses ~= 0 then showAccept() end
 end
 
 -- Steam Deck: an A next to Accept once the pointer really is on it. That window
@@ -353,6 +359,7 @@ function TradeGuide:Ready(shown)
   if not badge then
     badge = CreateFrame("Frame", nil, UIParent)
     badge:SetFrameStrata("TOOLTIP")
+    badge.portalShopAccept = true
     badge:EnableMouse(false)
     badge:SetSize(30, 30)
     -- The same picture ConsolePort puts on the Trade button.
@@ -372,7 +379,7 @@ function TradeGuide:Ready(shown)
   end
   local x, y = spot()
   badge:ClearAllPoints()
-  badge:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", x - ACCEPT_WIDTH / 2 - 8, y)
+  badge:SetPoint("RIGHT", UIParent, "BOTTOMLEFT", x + ns.SteamDeck.Middle() - ACCEPT_WIDTH / 2 - 8, y)
   badge:Show()
 end
 

@@ -282,6 +282,10 @@ Settings.DECK = {
     hint = L["While the game asks you to Accept a trade, the whole interface moves a little to the right, so the third A lands on Accept without the trackpad. Turn it off if it does not work for you."],
   },
   {
+    key = "acceptStill", text = L["Keep the picture still"],
+    hint = L["For Accept the interface has to move over for a moment. This way only its right side does, and other addons' windows are held in place. Turn it off if a window ends up in the wrong place after a trade: then the whole picture moves."],
+  },
+  {
     key = "deckView", text = L["Deck view"],
     hint = L["For the Steam Deck, with big letters: five customers down the right side and what the current one writes at the bottom. It follows the customer who is on now, until you click another. Turning it on or off reloads the game's interface."],
     set = function(on)
