@@ -142,12 +142,14 @@ local function build()
   frame.text:SetWidth(WIDTH - PAD * 2 - 24)
   frame.text:SetWordWrap(true)
   frame.text:SetJustifyH("LEFT")
-  frame.sorry = button(L["Unblock and apologize"], 170, C.good, C.ground, function(name) ns.Freeload.Forgive(name, true) end)
+  frame.sorry = button(L["Unblock + sorry"], 122, C.good, C.ground, function(name) ns.Freeload.Forgive(name, "whisper") end)
   frame.sorry:SetPoint("BOTTOMLEFT", PAD, 16)
-  frame.quiet = button(L["Only unblock"], 120, C.raised, C.text, function(name)
-    if ns.db.global.blocked[ns.Key(name)] then ns.Freeload.Forgive(name, false) else ns.Freeload.NoLetter(name) end
+  frame.mail = button(L["Unblock + mail"], 116, C.good, C.ground, function(name) ns.Freeload.Forgive(name, "mail") end)
+  frame.mail:SetPoint("LEFT", frame.sorry, "RIGHT", 6, 0)
+  frame.quiet = button(L["Unblock"], 84, C.raised, C.text, function(name)
+    if ns.db.global.blocked[ns.Key(name)] then ns.Freeload.Forgive(name) else ns.Freeload.NoLetter(name) end
   end)
-  frame.quiet:SetPoint("LEFT", frame.sorry, "RIGHT", 8, 0)
+  frame.quiet:SetPoint("LEFT", frame.mail, "RIGHT", 6, 0)
   frame.close = button(L["Close"], 100, C.raised, C.text, function() end)
   frame.close:SetPoint("BOTTOMRIGHT", -PAD, 16)
   if UISpecialFrames then table.insert(UISpecialFrames, "PortalShopV2History") end
@@ -173,14 +175,15 @@ function History:Open(name, letter)
   frame.text:SetText(body(name, lines))
   frame.child:SetHeight(math.max(1, frame.text:GetStringHeight()))
   frame.sorry:SetShown(blocked)
+  frame.mail:SetShown(blocked)
   frame.quiet:SetShown(blocked or letter == true)
   frame.quiet:ClearAllPoints()
   if blocked then
-    frame.quiet:SetPoint("LEFT", frame.sorry, "RIGHT", 8, 0)
+    frame.quiet:SetPoint("LEFT", frame.mail, "RIGHT", 6, 0)
   else
     frame.quiet:SetPoint("BOTTOMLEFT", PAD, 16)
   end
-  frame.quiet.label:SetText(blocked and L["Only unblock"] or L["No letter"])
+  frame.quiet.label:SetText(blocked and L["Unblock"] or L["No letter"])
   forLetter = letter == true
   if forLetter and MailFrame and MailFrame:IsShown() then
     frame:ClearAllPoints()

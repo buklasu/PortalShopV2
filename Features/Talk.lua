@@ -273,6 +273,7 @@ function ns.SendWhisper(text, to)
       local talk = Talk.Get(ns.Key(to))
       if manual and talk then talk.panelAt = time() end
     end)
+    if manual and ns.Freeload then pcall(ns.Freeload.TalkedOver, to) end
     if manual and ns.WalkUp and ns.WalkUp.Mine then pcall(ns.WalkUp.Mine, to, text) end
   end
   return sendWhisper(text, to)

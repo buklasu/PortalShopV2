@@ -17,6 +17,7 @@ local NOTICE = 30
 local REMEMBER = 1800
 local SCROLL_FOR = 60
 
+local BY_HAND = 600
 local onBreak, victim = false, nil
 local told, asked = {}, {}
 local mailAt = 0
@@ -145,6 +146,9 @@ end
 function Rescue.Away(sender, text)
   local key = ns.Key(sender)
   if text then asked[key] = { text = text, at = GetTime() } end
+  -- You are writing with them yourself: they know you are there.
+  local talk = ns.Talk.Get(key)
+  if talk and talk.panelAt and time() - talk.panelAt < BY_HAND then return end
   if not told[key] or GetTime() - told[key] > AGAIN then
     told[key] = GetTime()
     ns.Counter.Say(sender, "onBreak")

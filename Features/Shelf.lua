@@ -56,7 +56,12 @@ end
 -- In your group after all, though off the list: a customer again.
 function Shelf.Joined(key)
   local entry = Shelf.Kept(key)
-  if not entry or ns.Customers:Find(key) then return nil end
+  if not entry then return nil end
+  -- On the list already: nothing to bring back, also not once they are done.
+  if ns.Customers:Find(key) then
+    kept[key] = nil
+    return nil
+  end
   kept[key] = nil
   local customer = ns.Customers:Add(entry.name, "whisper", entry.class)
   customer.dest = entry.dest or customer.dest

@@ -358,6 +358,7 @@ local function complete(customer, kick)
   if whereabouts(customer) == "there" then ns.Help.Settled(customer.key) else ns.Help.Owe(customer) end
   ns.Session:RecordSale(customer)
   if kick and customer.unit and ns.db.profile.autoKick then queueKick(customer) end
+  ns.Shelf.Forget(customer.key)
   Customers:Drop(customer, L["done"])
 end
 

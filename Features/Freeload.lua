@@ -265,7 +265,7 @@ local function queueLetter(name, water, from)
   local key = ns.Key(name)
   local letter = letterFor(key)
   if letter then return letter, false end
-  letter = { key = key, name = name, water = water or nil, from = from or ns.playerKey }
+  letter = { key = key, name = name, at = time(), water = water or nil, from = from or ns.playerKey }
   local list = letters()
   list[#list + 1] = letter
   return letter, true
@@ -284,9 +284,76 @@ local function nextLetter()
   return nil
 end
 
--- The whisper now, the letter later.
-function Freeload.Sorry(name, water)
+-- Told sorry, but they were offline: still yours to settle.
+local function unheard()
+  local global = ns.db.global
+  global.unheard = global.unheard or {}
+  return global.unheard
+end
+
+-- What waits for you to look at: was it your mistake? Everyone the addon blocked
+-- over a portal and you did not judge yet, whoever has a letter waiting, and
+-- whoever your sorry did not reach. Newest first.
+function Freeload.Review()
+  local list, seen = {}, {}
+  local function add(key, name, at, why)
+    if seen[key] then return end
+    seen[key] = true
+    list[#list + 1] = { key = key, name = name, last = at or 0, why = why }
+  end
+  for _, letter in ipairs(letters()) do
+    local talk = ns.Talk.Get(letter.key)
+    add(letter.key, letter.name, letter.at or talk and talk.last, "mail")
+  end
+  for key, entry in pairs(unheard()) do add(key, entry.name, entry.at, "unheard") end
+  for key, name in pairs(ns.db.global.blocked) do
+    local info = ns.Reports.InfoOf(key)
+    if info and info.reason == ns.Reports.UNPAID and not info.judged then add(key, name, info.at, "blocked") end
+  end
+  table.sort(list, function(a, b) return a.last == b.last and a.key < b.key or a.last > b.last end)
+  return list
+end
+
+function Freeload.Why(key)
+  if letterFor(key) then return "mail" end
+  if unheard()[key] then return "unheard" end
+  local info = ns.db.global.blocked[key] and ns.Reports.InfoOf(key)
+  return info and info.reason == ns.Reports.UNPAID and not info.judged and "blocked" or nil
+end
+
+-- Looked at and done: a thief stays blocked, a letter is not needed.
+function Freeload.Settle(name)
+  local key = ns.Key(name)
+  unheard()[key] = nil
+  if letterFor(key) then Freeload.NoLetter(name) end
+  local info = ns.db.global.blocked[key] and ns.Reports.InfoOf(key)
+  if info then info.judged = true end
+  ns.Changed()
+end
+
+-- You wrote to them yourself: it is talked over, no letter.
+function Freeload.TalkedOver(name)
+  local key = ns.Key(name)
+  unheard()[key] = nil
+  if letterFor(key) then
+    dropLetter(key)
+    ns.Print("You talked with " .. name .. ", so no letter waits for them.")
+  end
+end
+
+-- The whisper now, or the letter at your next mailbox, whichever you picked.
+function Freeload.Sorry(name, water, how)
   if ns.Test.On() then return end
+  unheard()[ns.Key(name)] = nil
+  if how == "whisper" then
+    whisperedAt[ns.Key(name)] = GetTime()
+    ns.SendWhisper(water and APOLOGY_WATER or APOLOGY, name)
+    return
+  elseif how == "mail" then
+    queueLetter(name, water)
+    ns.Print("A letter to " .. name .. " is filled in at your next mailbox visit.")
+    return
+  end
   local letter, new = queueLetter(name, water)
   if not new then return end
   whisperedAt[letter.key] = GetTime()
@@ -308,13 +375,14 @@ function Freeload.Pardon(name)
   return true
 end
 
--- Decided in the history window.
-function Freeload.Forgive(name, sorry)
+-- Your decision. how: "whisper", "mail" or nil, which says nothing at all.
+function Freeload.Forgive(name, how)
   ns.Group:Unblock(name)
-  ns.Log.Add("group", name, "", sorry and L["unblocked, apology sent"] or L["unblocked, no apology"])
+  ns.Log.Add("group", name, "", how == "whisper" and L["unblocked, apology sent"] or how == "mail" and L["unblocked, a letter waits"]
+    or L["unblocked, no apology"])
   ns.Notify(string.format(L["%s is no longer blocked."], name), "info")
-  if sorry then
-    Freeload.Sorry(name)
+  if how then
+    Freeload.Sorry(name, nil, how)
     local letter = letterFor(ns.Key(name))
     if mailOpen and letter then Freeload.Letter(name) end
   end
@@ -327,7 +395,13 @@ function Freeload:CHAT_MSG_SYSTEM(_, message)
   if not key or not whisperedAt[key] or GetTime() - whisperedAt[key] > WHISPER_WAIT then return end
   whisperedAt[key] = nil
   ns.Log.Add("group", name, "", "offline, the apology did not arrive")
-  ns.Print(name .. " is offline, the whisper did not arrive. The letter will.")
+  if letterFor(key) then
+    ns.Print(name .. " is offline, the whisper did not arrive. The letter will.")
+    return
+  end
+  unheard()[key] = { name = name, at = time() }
+  ns.Notify(string.format(L["%s is offline, your sorry did not arrive. See My bad: you can mail it."], name), "warn")
+  ns.Changed()
 end
 
 local function fillLetter(letter)
@@ -424,7 +498,20 @@ function Freeload:MAIL_FAILED()
   mailTo = nil
 end
 
+-- The list of what may be your mistake starts empty, once: no letters from
+-- before, and whoever is blocked already stays so and is not asked about.
+local function startAfresh()
+  local global = ns.db.global
+  if global.reviewSince then return end
+  global.reviewSince, global.letters = time(), {}
+  for key in pairs(global.blocked) do
+    local info = ns.Reports.InfoOf(key)
+    if info then info.judged = true end
+  end
+end
+
 function Freeload:OnEnable()
+  startAfresh()
   self:RegisterEvent("CHAT_MSG_SYSTEM")
   for _, event in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS", "MAIL_FAILED" }) do
     pcall(self.RegisterEvent, self, event)

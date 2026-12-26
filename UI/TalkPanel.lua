@@ -36,8 +36,8 @@ local FILTERS = {
   { key = "all", text = L["All"] },
   { key = "portal", text = L["Portals"] },
   { key = "supply", text = L["Water"] },
-  { key = "waiting", text = L["Waiting"] },
   { key = "history", text = L["History"] },
+  { key = "bad", text = L["My bad"] },
 }
 
 local WHO = {
@@ -67,7 +67,18 @@ local panel, tab, list, history, field
 local rows, bubbles
 local filter, selected = "all", nil
 local picked, replying = nil, false
+local showing, choosing        -- on the panel now; who you are unblocking
 local pending = false
+
+-- Old conversations are on show, not the ones of now.
+local function looking()
+  return filter == "history" or filter == "bad"
+end
+
+function TalkPanel.Reviewing()
+  if ns.small then return TalkPanel.past ~= nil and TalkPanel.bad == true end
+  return filter == "bad"
+end
 
 local function profile()
   return ns.db.profile
@@ -131,6 +142,9 @@ local function statusOf(key)
     end
     parts[#parts + 1] = UI.Colored(#goods > 0 and table.concat(goods, ", ") or L["food or water, not chosen"], C.gold)
   end
+  local why = TalkPanel.Reviewing() and ns.Freeload.Why(key)
+  if why == "mail" then parts[#parts + 1] = UI.Colored(L["A letter waits"], C.gold) end
+  if why == "unheard" then parts[#parts + 1] = UI.Colored(L["Your sorry did not arrive"], C.gold) end
   if #parts == 0 then return UI.Colored(L["no deal now"], C.dim) end
   return table.concat(parts, "  ·  ")
 end
@@ -150,6 +164,9 @@ local OUTCOMES = {
 local LOOKS = {
   paid = { color = C.good, text = L["Paid"] },
   pending = { color = C.gold, text = L["Pending"] },
+  mail = { color = C.gold, text = L["Mail"] },
+  unheard = { color = C.gold, text = L["Offline"] },
+  blocked = { color = C.bad, text = L["Blocked"] },
   party = { color = PARTY, text = L["Has party"] },
   missing = { color = ORANGE },
   failed = { color = C.bad, text = L["Failed"] },
@@ -245,7 +262,6 @@ local function shown(talk)
   local portal, water = ns.Talk.Tags(talk)
   if filter == "portal" then return portal end
   if filter == "supply" then return water end
-  if filter == "waiting" then return talk.waiting == true end
   return true
 end
 
@@ -280,7 +296,7 @@ local function newRow()
       return
     end
     if button == "RightButton" then
-      if filter ~= "history" then TalkPanel:Menu(self) end
+      if not looking() then TalkPanel:Menu(self) end
       return
     end
     selected = self.key
@@ -317,7 +333,7 @@ local function showList(talks)
   days.Reset()
   local y, lastDay = 0, nil
   for _, talk in ipairs(talks) do
-    if filter == "history" then
+    if looking() then
       local day = dayOf(talk.last or 0)
       if day ~= lastDay then
         lastDay = day
@@ -342,6 +358,7 @@ local function showList(talks)
     local unread = (talk.unread or 0) > 0
     row.dot:SetShown(unread)
     local outcome, owed = TalkPanel.Outcome(talk)
+    if filter == "bad" then outcome = talk.why end
     local look = outcome and LOOKS[outcome]
     if look then
       local label = outcome == "missing" and string.format(L["%s missing"], ns.Money.Text(owed or 0)) or look.text
@@ -361,6 +378,8 @@ local function showList(talks)
     y = y + ROW_HEIGHT + ROW_GAP
   end
   list.child:SetHeight(math.max(1, y))
+  list.empty:SetText(filter == "bad" and L["Nobody to check. Whoever the addon blocks over a portal lands here."]
+    or L["No conversations yet. Whispers from customers land here."])
   list.empty:SetShown(#talks == 0)
 end
 
@@ -496,7 +515,7 @@ local extra, measure = 0, nil
 
 local function placeChat()
   local open = field:IsShown()
-  local bottom = open and BOTTOM + extra + (voiceLine and VOICE_LINE or 0) or ns.small and PAD or BOTTOM
+  local bottom = open and BOTTOM + extra + (voiceLine and VOICE_LINE or 0) or ns.small and (panel.quick:IsShown() and PAD + QUICK_HEIGHT + 6 or PAD) or BOTTOM
   history:SetPoint("BOTTOMLEFT", CHAT_X, bottom)
   panel.voice:SetPoint("BOTTOMLEFT", CHAT_X + 2, BOTTOM + extra)
   if ns.small then panel:SetHeight(DECK_HEIGHT + (open and extra or 0)) end
@@ -526,7 +545,7 @@ end
 function TalkPanel.PaintVoice(talk)
   if not panel or not panel.mic then return end
   if talk == nil then talk = selected and ns.Talk.Get(selected) end
-  local past = TalkPanel.past or filter == "history"
+  local past = TalkPanel.past or looking()
   panel.mic:SetShown(talk ~= nil and not past and ns.Voice.Available())
   local text, color = ns.Voice.Status()
   panel.mic.bg:SetColor(text and color or C.surface)
@@ -573,6 +592,8 @@ local function showTalk(talk)
   UI.Color(panel.who, talk and classColor(talk.key) or C.dim)
   panel.state:SetText(talk and statusOf(talk.key) or "")
   panel.quick:SetShown(talk ~= nil)
+  showing = talk
+  TalkPanel.PaintQuick(talk)
   field:SetShown(talk ~= nil)
   panel.send:SetShown(talk ~= nil)
   if ns.small then
@@ -580,7 +601,7 @@ local function showTalk(talk)
     panel:SetAlpha(talk and 1 or 0)
     panel:EnableMouse(talk ~= nil)
     local voice = ns.Voice.Key() ~= nil and not TalkPanel.past
-    local writing = talk ~= nil and (replying or voice or TalkPanel.Draft(talk.key) ~= nil)
+    local writing = talk ~= nil and (replying or voice or ns.Group:IsBlocked(talk.key) and not TalkPanel.past or TalkPanel.Draft(talk.key) ~= nil)
     panel.quick:SetShown(writing)
     field:SetShown(writing)
     panel.send:SetShown(writing)
@@ -602,7 +623,7 @@ local function showTalk(talk)
     local bubble = bubbles.Get()
     bubble.line, bubble.who = line, talk.name
     bubble:EnableMouse(hiddenId(line) ~= nil)
-    if ns.small and line.who == "event" then
+    if ns.small and line.who == "event" and not TalkPanel.past then
       bubble:Hide()
     elseif line.who == "event" then y = y + placeEvent(bubble, line, y) else y = y + placeMessage(bubble, line, y) end
   end
@@ -646,7 +667,7 @@ TalkPanel.WroteAt = wroteAt
 
 function TalkPanel.Clicked()
   if ns.small then return picked end
-  return panel and panel:IsShown() and filter ~= "history" and selected or nil
+  return panel and panel:IsShown() and not looking() and selected or nil
 end
 
 local function currentKey()
@@ -736,13 +757,20 @@ local function whole(key, everyone)
   return nil
 end
 
+local function reviewed()
+  local list = ns.Freeload.Review()
+  for _, talk in ipairs(list) do talk.lines = ns.Talk.History(talk.key) end
+  return list
+end
+
 function TalkPanel.ShowHistory()
-  local everyone, talks = ns.Talk.Everyone(), {}
+  local everyone, talks = filter == "bad" and reviewed() or ns.Talk.Everyone(), {}
   local from = (page - 1) * PAGE
   if page > 1 then talks[1] = { key = "<", name = L["Newer"], lines = {}, more = -1, last = everyone[from + 1] and everyone[from + 1].last } end
   for i = from + 1, math.min(#everyone, from + PAGE) do talks[#talks + 1] = everyone[i] end
   if #everyone > from + PAGE then talks[#talks + 1] = { key = ">", name = L["Older"], lines = {}, more = 1, last = everyone[from + PAGE].last } end
   if selected and whole(selected, everyone) then past = selected end
+  if past and filter == "bad" and not whole(past, everyone) then past = nil end
   if not past and everyone[from + 1] then past = everyone[from + 1].key end
   selected = past
   TalkPanel.PaintChips()
@@ -765,7 +793,7 @@ function TalkPanel:Refresh()
     return
   end
   if TalkPanel.Bar then TalkPanel.Bar() end
-  if filter == "history" then
+  if looking() then
     ns.Voice.Off()
     return TalkPanel.ShowHistory()
   end
@@ -928,6 +956,21 @@ function TalkPanel.DropDraft()
 end
 
 local function quickAction(action)
+  -- These work on whoever is on show, also someone from the history.
+  local who = showing
+  if action == "ask" or action == "back" then
+    choosing = action == "ask" and who and who.key or nil
+    return TalkPanel:Refresh()
+  elseif action == "free" or action == "sorry" or action == "mail" or action == "thief" or action == "nomail" or action == "done" then
+    choosing = nil
+    if not who then return end
+    if action == "thief" or action == "nomail" or action == "done" then
+      ns.Freeload.Settle(who.name)
+    else
+      ns.Freeload.Forgive(who.name, action == "sorry" and "whisper" or action == "mail" and "mail" or nil)
+    end
+    return TalkPanel:Refresh()
+  end
   local talk = ns.Talk.Get(selected)
   if not talk then return end
   local customer = Customers:Find(talk.key)
@@ -1047,11 +1090,19 @@ function TalkPanel.DeckPast(talk)
   panel.reply:SetShown(not on and talk ~= nil)
   panel.hist:SetShown(not on)
   if not on then panel.hist:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0) end
-  for _, button in ipairs({ panel.older, panel.newer, panel.close }) do button:SetShown(on) end
+  for _, button in ipairs({ panel.older, panel.newer, panel.close, panel.badOnly }) do button:SetShown(on) end
+  panel.badOnly.bg:SetColor(TalkPanel.bad and C.accent or C.surface)
+  UI.Color(panel.badOnly.label, TalkPanel.bad and C.ground or C.text)
+  -- The line about them goes under the four buttons, not behind them.
+  panel.state:SetPoint("TOPLEFT", panel.who, "BOTTOMLEFT", 0, on and -12 or -3)
+  history:SetPoint("TOPLEFT", CHAT_X, on and -62 or -52)
+  -- Only the buttons for someone blocked or waiting, no box to write in.
+  local act = on and talk ~= nil and (ns.Group:IsBlocked(talk.key) or TalkPanel.bad and ns.Freeload.Why(talk.key) ~= nil)
+  if on then panel.quick:SetShown(act) end
 end
 
 function TalkPanel.ShowPast()
-  local everyone = ns.Talk.Everyone()
+  local everyone = TalkPanel.bad and reviewed() or ns.Talk.Everyone()
   TalkPanel.past = math.max(1, math.min(TalkPanel.past or 1, #everyone))
   local entry = everyone[TalkPanel.past]
   local talk = entry and { key = entry.key, name = entry.name, lines = ns.Talk.History(entry.key) }
@@ -1198,10 +1249,62 @@ local function buildChips()
     x = x - width - 4
     chip:SetScript("OnClick", function()
       filter, page, past = item.key, 1, nil
-      if filter == "history" then list:SetVerticalScroll(0) end
+      if looking() then list:SetVerticalScroll(0) end
       TalkPanel:Refresh()
     end)
     panel.chips[#panel.chips + 1] = chip
+  end
+end
+
+-- The row under the conversation. Which buttons are in it depends on who is on
+-- show: someone blocked gets Unblock, and that asks how: without a word, with a
+-- sorry whispered now, or with a letter at your next mailbox.
+local ACTIONS = {
+  price = { L["Price"], L["Sends them the price (and asks where to, or what they want)."] },
+  where = { L["Where to?"], L["Asks which city, with the cities you can port to from here."] },
+  invite = { L["Invite"], L["Invites them to your group now."] },
+  spot = { L["I'm here"], L["Tells them where you stand, with a pin for their map."] },
+  kick = { L["Kick"], L["Removes them from your group."] },
+  forget = { L["Clear"], L["Removes this conversation from the list."] },
+  ask = { L["Unblock"], L["Lets them back in. You pick how: nothing said, a sorry now, or a letter."], C.gold },
+  free = { L["Unblock"], L["Only unblocks. Nothing is written."], C.good },
+  sorry = { L["Sorry"], L["Unblocks and whispers a sorry now. No letter."], C.accent },
+  mail = { L["Mail"], L["Unblocks, and a sorry letter waits at your next mailbox. No whisper."], C.gold },
+  back = { L["Back"], L["Leaves them blocked."] },
+  thief = { L["Thief"], L["They stay blocked and leave this list."], C.bad },
+  nomail = { L["No mail"], L["No letter for them. They leave this list."], C.gold },
+  done = { L["Done"], L["Settled. They leave this list."], C.good },
+}
+local NORMAL = { "price", "where", "invite", "spot", "kick", "forget" }
+local NORMAL_SMALL = { "price", "where", "invite", "spot", "kick" }
+
+local function rowOf(talk)
+  local key = talk and talk.key
+  if key and ns.Group:IsBlocked(key) then
+    if choosing == key then return { "free", "sorry", "mail", "back" } end
+    if TalkPanel.Reviewing() and ns.Freeload.Why(key) then return { "ask", "thief" } end
+    return ns.small and { "ask" } or { "ask", "forget" }
+  end
+  if key and TalkPanel.Reviewing() then
+    local why = ns.Freeload.Why(key)
+    if why == "mail" then return { "nomail" } elseif why == "unheard" then return { "mail", "done" } end
+  end
+  return ns.small and NORMAL_SMALL or NORMAL
+end
+
+local quickButtons
+function TalkPanel.PaintQuick(talk)
+  if not quickButtons then return end
+  if choosing and (not talk or talk.key ~= choosing) then choosing = nil end
+  for _, button in pairs(quickButtons) do button:Hide() end
+  local x, slot = 0, math.floor((CHAT_WIDTH - 16) / 5)
+  for _, action in ipairs(rowOf(talk)) do
+    local button = quickButtons[action]
+    button:SetWidth(ns.small and slot or button.label:GetStringWidth() + 8)
+    button:ClearAllPoints()
+    button:SetPoint("LEFT", x, 0)
+    button:Show()
+    x = x + button:GetWidth() + 4
   end
 end
 
@@ -1209,38 +1312,14 @@ local function buildQuick()
   local quick = CreateFrame("Frame", nil, panel)
   quick:SetPoint("BOTTOMLEFT", CHAT_X, PAD)
   quick:SetSize(CHAT_WIDTH, QUICK_HEIGHT)
-  local actions = {
-    { "price", L["Price"], L["Sends them the price (and asks where to, or what they want)."] },
-    { "where", L["Where to?"], L["Asks which city, with the cities you can port to from here."] },
-    { "invite", L["Invite"], L["Invites them to your group now."] },
-    { "kick", L["Kick"], L["Removes them from your group."] },
-    { "forget", L["Clear"], L["Removes this conversation from the list."] },
-  }
-  if ns.small then
-    table.remove(actions, 5)
-    table.insert(actions, 4, { "spot", L["Where I am"], L["Tells them where you stand, with a pin for their map."] })
-    local width, height = math.floor((CHAT_WIDTH - 16) / 5), QUICK_HEIGHT
-    for i, action in ipairs(actions) do
-      local button = UI.Button(quick, action[2], width, height, C.surface, C.soft)
-      button.label:SetFont(UI.TITLE_FONT, 15, "")
-      button:SetPoint("TOPLEFT", (i - 1) * (width + 4), 0)
-      button:SetScript("OnClick", function() quickAction(action[1]) end)
-    end
-    panel.quick = quick
-    return
-  end
-  table.insert(actions, 4, { "spot", L["I'm here"], L["Tells them where you stand, with a pin for their map."] })
-  local x = 0
-  for _, action in ipairs(actions) do
-    local button = UI.Button(quick, UI.Upper(action[2]), 10, QUICK_HEIGHT, C.surface, C.soft)
-    button.label:SetFont(UI.TITLE_FONT, 11, "")
-    local width = button.label:GetStringWidth() + 8
-    button:SetWidth(width)
-    button:SetPoint("LEFT", x, 0)
-    x = x + width + 4
-    button:SetScript("OnClick", function() quickAction(action[1]) end)
-    if action[1] == "forget" then mouseOnly(button) end
-    UI.Tooltip(button, action[2], action[3])
+  quickButtons = {}
+  for action, about in pairs(ACTIONS) do
+    local button = UI.Button(quick, ns.small and about[1] or UI.Upper(about[1]), 10, QUICK_HEIGHT, C.surface, about[3] or C.soft)
+    button.label:SetFont(UI.TITLE_FONT, ns.small and 15 or 11, "")
+    button:SetScript("OnClick", function() quickAction(action) end)
+    if action == "forget" then mouseOnly(button) end
+    UI.Tooltip(button, about[1], about[2])
+    quickButtons[action] = button
   end
   panel.quick = quick
 end
@@ -1635,7 +1714,7 @@ local function build()
     panel.hist:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0)
     panel.hist:SetScript("OnClick", function()
       ns.Voice.Off()
-      TalkPanel.past, picked, replying = 1, nil, false
+      TalkPanel.past, TalkPanel.bad, picked, replying = 1, false, nil, false
       TalkPanel.ShowPast()
     end)
     panel.mic:ClearAllPoints()
@@ -1651,6 +1730,14 @@ local function build()
     panel.close:SetPoint("TOPRIGHT", -PAD, -7)
     panel.newer:SetPoint("RIGHT", panel.close, "LEFT", -4, 0)
     panel.older:SetPoint("RIGHT", panel.newer, "LEFT", -4, 0)
+    -- The same list as the My bad tab of the big window, one at a time.
+    panel.badOnly = UI.Button(panel, UI.Upper(L["My bad"]), 70, 32, C.surface, C.text)
+    panel.badOnly.label:SetFont(UI.TITLE_FONT, 16, "")
+    panel.badOnly:SetPoint("RIGHT", panel.older, "LEFT", -4, 0)
+    panel.badOnly:SetScript("OnClick", function()
+      TalkPanel.bad, TalkPanel.past = not TalkPanel.bad, 1
+      TalkPanel.ShowPast()
+    end)
     panel.older:SetScript("OnClick", function() TalkPanel.past = TalkPanel.past + 1 TalkPanel.ShowPast() end)
     panel.newer:SetScript("OnClick", function() TalkPanel.past = math.max(1, TalkPanel.past - 1) TalkPanel.ShowPast() end)
     panel.close:SetScript("OnClick", function() TalkPanel:Follow() end)
