@@ -68,6 +68,7 @@ local rows, bubbles
 local filter, selected = "all", nil
 local picked, replying = nil, false
 local showing, choosing        -- on the panel now; who you are unblocking
+local live                     -- who was open before you went to the history
 local pending = false
 
 -- Old conversations are on show, not the ones of now.
@@ -250,6 +251,7 @@ local function current(talk)
   if Customers:Find(key) then return true end
   local order = ns.Supplies:Find(key)
   if order and not order.hidden then return true end
+  if key == live and looking() then return true end
   return time() - (TalkPanel.WroteAt(talk)) < RECENT
 end
 
@@ -378,6 +380,9 @@ local function showList(talks)
     y = y + ROW_HEIGHT + ROW_GAP
   end
   list.child:SetHeight(math.max(1, y))
+  -- A shorter list than before: not left scrolled past its end, looking empty.
+  local most = math.max(0, y - (list:GetHeight() or 0))
+  if (list:GetVerticalScroll() or 0) > most then list:SetVerticalScroll(most) end
   list.empty:SetText(filter == "bad" and L["Nobody to check. Whoever the addon blocks over a portal lands here."]
     or L["No conversations yet. Whispers from customers land here."])
   list.empty:SetShown(#talks == 0)
@@ -1248,8 +1253,12 @@ local function buildChips()
     chip:SetPoint("TOPRIGHT", x, -16)
     x = x - width - 4
     chip:SetScript("OnClick", function()
+      -- Back from old conversations: the one you were in is open again.
+      local before = looking()
+      if not before then live = selected end
       filter, page, past = item.key, 1, nil
-      if looking() then list:SetVerticalScroll(0) end
+      if before and not looking() then selected = live end
+      list:SetVerticalScroll(0)
       TalkPanel:Refresh()
     end)
     panel.chips[#panel.chips + 1] = chip
