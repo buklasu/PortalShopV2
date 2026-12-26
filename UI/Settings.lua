@@ -197,6 +197,7 @@ Settings.CUSTOMERS = {
     hint = L["Clear asks from every channel. Unsure ones get the offer, or the invite if they are near you."],
   },
   { key = "declineInvites", text = L["Decline group invites and invite them instead"] },
+  { key = "autoKick", text = L["Remove done customers on your next key press"] },
 }
 
 Settings.GUILD = {
@@ -228,7 +229,6 @@ Settings.GROUP = {
     hint = L["And back into a party when five or fewer are left."],
   },
   { key = "markSelf", text = L["Mark yourself once you have a group"] },
-  { key = "autoKick", text = L["Remove done customers on your next key press"] },
   {
     key = "pickUp", text = L["Pick up people from other cities"],
     hint = L["They pay the pickup price. Your key takes you there by Scroll of Liminal Passage, or by Teleport."],
@@ -244,6 +244,14 @@ Settings.RUNES = {
 }
 
 Settings.WINDOW = {
+  {
+    key = "classicLook", text = L["Classic look"],
+    hint = L["Grey stone, a bronze frame with rivets and red buttons, like the game's own windows. Off: the plain dark look. Turning it on or off reloads the game's interface."],
+    set = function(on)
+      profile().classicLook = on
+      ReloadUI()
+    end,
+  },
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
   {
@@ -290,14 +298,6 @@ Settings.DECK = {
     hint = L["For the Steam Deck, with big letters: five customers down the right side and what the current one writes at the bottom. It follows the customer who is on now, until you click another. Turning it on or off reloads the game's interface."],
     set = function(on)
       profile().deckView = on
-      ReloadUI()
-    end,
-  },
-  {
-    key = "classicLook", text = L["Classic look"],
-    hint = L["Grey stone, a bronze frame with rivets and red buttons, like the game's own windows. Off: the plain dark look. Turning it on or off reloads the game's interface."],
-    set = function(on)
-      profile().classicLook = on
       ReloadUI()
     end,
   },
