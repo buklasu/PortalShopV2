@@ -682,6 +682,8 @@ end
 
 local function refreshCaption(waiting)
   local parts = { string.format(L["%d waiting"], waiting) }
+  -- More of them than rows here: said in gold.
+  if ns.small and waiting > ROWS then parts[1] = UI.Colored(parts[1], C.gold) end
   local runes = runesText()
   if runes then parts[#parts + 1] = runes end
   stockText(parts)
@@ -808,7 +810,6 @@ local function refreshRows(y, above)
   end
   refreshCaption(ns.small and total or #queue)
   if ns.small then
-    header.more:SetText(total > most and string.format(L["+%d more"], total - most) or "")
     emptyText:SetShown(total == 0)
     if total == 0 then
       placeEmpty(ns.Session:IsOpen() and L["Nobody is waiting."] or L["Shop is closed. Turn it on to start."], y)
@@ -1074,8 +1075,6 @@ local function buildDeckHeader()
     ns.db.profile.deckView = false
     ReloadUI()
   end)
-  header.more = UI.Title(frame, 17, C.gold, "RIGHT")
-  header.more:SetPoint("RIGHT", big, "LEFT", -8, 0)
 end
 
 local function buildHeader()
@@ -1189,6 +1188,91 @@ local function buildStat(parent, index, text)
   return stat
 end
 
+-- What you carry: bag slots taken of all, and your gold.
+local PURSE_COIN = 13
+local ROOMY, TIGHT = 12, 5
+local purse
+
+local function slots()
+  local size = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+  local free = C_Container and C_Container.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+  local all, empty = 0, 0
+  for bag = 0, 4 do
+    local ok, count = pcall(size or function() end, bag)
+    local fine, left = pcall(free or function() end, bag)
+    if ok and fine and type(count) == "number" and type(left) == "number" and not ns.IsSecret(count) and not ns.IsSecret(left) then
+      all, empty = all + count, empty + left
+    end
+  end
+  return all, empty
+end
+
+-- Every character of yours that was here with the addon on.
+local function allGold()
+  local list, total = {}, 0
+  for name, copper in pairs(ns.db.global.purse or {}) do
+    list[#list + 1] = { name = name, copper = copper }
+    total = total + copper
+  end
+  table.sort(list, function(a, b) return a.copper > b.copper end)
+  return list, total
+end
+
+local function refreshPurse()
+  if not purse then return end
+  local all, empty = slots()
+  local gold = GetMoney and GetMoney() or 0
+  if ns.IsSecret(gold) then gold = 0 end
+  ns.db.global.purse = ns.db.global.purse or {}
+  ns.db.global.purse[ns.UnitFullName("player") or "?"] = gold
+  purse.count:SetText(string.format("%d/%d", all - empty, all))
+  UI.Color(purse.count, empty <= TIGHT and C.bad or empty <= ROOMY and C.gold or C.text)
+  purse.gold:SetText(UI.Coins(ns.Money.FloorSilver(gold), PURSE_COIN))
+  if ns.small then return end
+  purse:SetWidth(20 + 5 + purse.count:GetStringWidth() + 12 + purse.gold:GetStringWidth())
+end
+
+-- Out of the way while the yes or no reminder stands in the same place.
+function MainWindow.Purse(on)
+  if purse then purse:SetShown(on) end
+end
+
+local function buildPurse(button)
+  local small = ns.small
+  purse = CreateFrame("Frame", nil, frame)
+  purse:SetSize(92, small and 28 or 22)
+  if small then
+    purse:SetPoint("BOTTOMRIGHT", -PAD - 46, 4)
+  else
+    purse:SetPoint("RIGHT", button, "LEFT", -12, 0)
+  end
+  purse.icon = purse:CreateTexture(nil, "ARTWORK")
+  purse.icon:SetSize(20, 20)
+  purse.icon:SetPoint("LEFT")
+  purse.icon:SetTexture(UI.BAG)
+  purse.count = UI.Title(purse, small and 13 or 14, C.text)
+  purse.count:SetPoint("LEFT", purse.icon, "RIGHT", 5, small and 7 or 0)
+  purse.gold = UI.Title(purse, small and 13 or 14, C.gold)
+  if small then
+    purse.gold:SetPoint("LEFT", purse.icon, "RIGHT", 5, -7)
+  else
+    purse.gold:SetPoint("LEFT", purse.count, "RIGHT", 12, 0)
+  end
+  purse:EnableMouse(true)
+  UI.Tooltip(purse, L["Your bags"], function()
+    local all, empty = slots()
+    local lines = { string.format(L["%d of %d slots taken, %d free."], all - empty, all, empty), "" }
+    local list, total = allGold()
+    for _, one in ipairs(list) do lines[#lines + 1] = one.name .. "  " .. UI.Coins(ns.Money.FloorSilver(one.copper)) end
+    lines[#lines + 1] = UI.Colored(string.format(L["All your characters: %s"], UI.Coins(ns.Money.FloorSilver(total))), C.gold)
+    return table.concat(lines, "\n")
+  end)
+  for _, event in ipairs({ "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD" }) do pcall(purse.RegisterEvent, purse, event) end
+  purse:SetScript("OnEvent", refreshPurse)
+  purse:SetScript("OnShow", refreshPurse)
+  refreshPurse()
+end
+
 local function buildFooter()
   footer = CreateFrame("Frame", nil, frame)
   footer:SetSize(INNER, FOOTER_HEIGHT)
@@ -1225,13 +1309,19 @@ local function buildFooter()
   footer.post:HookScript("OnLeave", function() UI.Color(label, C.accent) end)
   footer.post:SetScript("OnClick", function() ns.Ads:Advertise() end)
   UI.Tooltip(footer.post, L["Advertise"], L["Posts your ad line once. The game only allows this from a click."])
-  if ns.small then return end
+  if ns.small then return buildPurse() end
   local credit = UI.Credit(frame, nil, string.format(L["Made by the team behind Streambliss: %s"], UI.WEBSITE))
   credit:SetPoint("BOTTOMLEFT", UI.GRIP_SIZE, 8)
-  local version = UI.Title(frame, 10, C.faint, "RIGHT")
-  version:SetPoint("BOTTOMRIGHT", -PAD - 4, 15)
-  local release = ns.Version.Label(ns.AddonVersion())
-  version:SetText(release and "V " .. release or "")
+  -- The same place as Big in the small view, so one spot goes both ways.
+  local small = UI.Button(frame, UI.Upper(L["Small"]), 50, 24, C.surface, C.soft)
+  small.label:SetFont(UI.TITLE_FONT, 13, "")
+  small:SetPoint("BOTTOMRIGHT", -PAD, 7)
+  small:SetScript("OnClick", function()
+    ns.db.profile.deckView = true
+    ReloadUI()
+  end)
+  UI.Tooltip(small, L["Small"], L["The small view for the Steam Deck, down the right side. The interface reloads."])
+  buildPurse(small)
 end
 
 local function savePosition(self)

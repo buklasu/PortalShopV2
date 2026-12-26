@@ -81,8 +81,32 @@ local function classColor(key)
 end
 
 -- What the deal stands at, for the line under the name.
+local PARTY = { 0.72, 0.58, 1 }
+
+-- You asked them in, and the last thing the game said is that they sit in a
+-- party of their own: the next step is theirs.
+local GROUPED = { "is in another group", "in their own group" }
+local MOVED = { "joined", "invited", "left the group", "portal open", "paid", "done", "dropped", "declined", "no answer", "removed" }
+local function hasParty(talk)
+  if not talk then return false end
+  for i = #talk.lines, 1, -1 do
+    local line = talk.lines[i]
+    if line.who == "event" then
+      local text = string.lower(line.text)
+      for _, words in ipairs(GROUPED) do
+        if string.find(text, words, 1, true) then return true end
+      end
+      for _, words in ipairs(MOVED) do
+        if string.find(text, words, 1, true) then return false end
+      end
+    end
+  end
+  return false
+end
+
 local function statusOf(key)
   local parts = {}
+  if hasParty(ns.Talk.Get(key)) then parts[1] = UI.Colored(L["Has party"], PARTY) end
   local customer = Customers:Find(key)
   if ns.Group:IsBlocked(key) then parts[#parts + 1] = UI.Colored(L["Blocked"], C.bad) end
   if customer then
@@ -126,6 +150,7 @@ local OUTCOMES = {
 local LOOKS = {
   paid = { color = C.good, text = L["Paid"] },
   pending = { color = C.gold, text = L["Pending"] },
+  party = { color = PARTY, text = L["Has party"] },
   missing = { color = ORANGE },
   failed = { color = C.bad, text = L["Failed"] },
   lost = { color = C.bad, text = L["Lost"] },
@@ -152,8 +177,9 @@ function TalkPanel.Outcome(talk)
     if Customers:HasPaid(customer) then return "paid" end
     if customer.paid > 0 then return "missing", Customers:Owed(customer) end
     if customer.status == "unpaid" then return customer.looking and "lost" or "failed" end
-    return "pending"
+    return hasParty(talk) and "party" or "pending"
   end
+  if hasParty(talk) then return "party" end
   if ns.Supplies:Find(key) then return "pending" end
   return lastOutcome(talk)
 end
@@ -1113,6 +1139,7 @@ local function showPill(main)
     pill:SetScript("OnClick", function() TalkPanel:Toggle(true) end)
   end
   pill:SetShown(on)
+  ns.MainWindow.Purse(not on)
   pill.text:SetText(string.format(L["Yes or no: %d"], count))
 end
 
@@ -1202,11 +1229,12 @@ local function buildQuick()
     panel.quick = quick
     return
   end
+  table.insert(actions, 4, { "spot", L["I'm here"], L["Tells them where you stand, with a pin for their map."] })
   local x = 0
   for _, action in ipairs(actions) do
     local button = UI.Button(quick, UI.Upper(action[2]), 10, QUICK_HEIGHT, C.surface, C.soft)
     button.label:SetFont(UI.TITLE_FONT, 11, "")
-    local width = button.label:GetStringWidth() + 14
+    local width = button.label:GetStringWidth() + 8
     button:SetWidth(width)
     button:SetPoint("LEFT", x, 0)
     x = x + width + 4
