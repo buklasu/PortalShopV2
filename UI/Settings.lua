@@ -197,7 +197,6 @@ Settings.CUSTOMERS = {
     hint = L["Clear asks from every channel. Unsure ones get the offer, or the invite if they are near you."],
   },
   { key = "declineInvites", text = L["Decline group invites and invite them instead"] },
-  { key = "autoKick", text = L["Remove done customers on your next key press"] },
 }
 
 Settings.GUILD = {
@@ -229,9 +228,14 @@ Settings.GROUP = {
     hint = L["And back into a party when five or fewer are left."],
   },
   { key = "markSelf", text = L["Mark yourself once you have a group"] },
+  { key = "autoKick", text = L["Remove done customers on your next key press"] },
   {
     key = "pickUp", text = L["Pick up people from other cities"],
     hint = L["They pay the pickup price. Your key takes you there by Scroll of Liminal Passage, or by Teleport."],
+  },
+  {
+    key = "warnTwoPortals", text = L["Warn the group about two portals"],
+    hint = L["Two of your portals open at once: one line in party or raid chat with both names. Edit it under Whispers > Problems."],
   },
   { key = "paidSound", text = L["Coin sound when someone has paid in full"] },
 }
@@ -255,17 +259,21 @@ Settings.WINDOW = {
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
   {
+    key = "minimapButton", text = L["Show the minimap button"],
+    get = function() return not profile().minimap.hide end,
+    set = function(on) profile().minimap.hide = not on end,
+  },
+}
+
+-- Your conversations with customers: on the Chat page.
+Settings.TALK = {
+  {
     key = "talkHideChat", text = L["Keep customer whispers out of the chat"],
     hint = L["They are in the Conversations panel instead. Whispers from anyone else stay in the chat."],
   },
   {
     key = "talkAutoOpen", text = L["Open Conversations on a new message"],
     hint = L["Off: the arrow at the side of the window lights up instead."],
-  },
-  {
-    key = "minimapButton", text = L["Show the minimap button"],
-    get = function() return not profile().minimap.hide end,
-    set = function(on) profile().minimap.hide = not on end,
   },
 }
 
@@ -468,7 +476,7 @@ Settings.MESSAGES = {
       key = "busyAsk", text = L["In a group, one invite"],
       hint = L["Your invite failed because they are in a group, and Keep inviting is off."],
     },
-    { key = "whereSpot", text = L["Where are you"], hint = L["They ask where you stand. The place is set per city under Trades."] },
+    { key = "whereSpot", text = L["Where are you"], hint = L["They ask where you stand. The place is set per city under Shop."] },
     { key = "stillLooking", text = L["Left, still looking"], hint = L["They left without paying and still ask for a portal in chat. Once."] },
     { key = "ownParty", text = L["They have their own group"], hint = L["For food and water: no group needed, they come to you."] },
     { key = "ownPartyPortal", text = L["Own group, wants a portal"], hint = L["They have to leave their group first."] },
@@ -489,7 +497,7 @@ Settings.MESSAGES = {
     { key = "dealNo", text = L["You cancelled on less"], hint = L["They put in too little and you pressed Cancel."] },
     { key = "noGoldYet", text = L["No gold in the trade"], hint = L["The trade is open for a few seconds and they put nothing in."] },
     { key = "openTwo", text = L["Portal open, another one too"], hint = L["Theirs is open and so is one to another city. Instead of Portal open and Thanks, portal open."] },
-    { key = "twoPortals", text = L["Two portals, group chat"], hint = L["Said once in party or raid chat when the second portal opens. The switch is under Trades."] },
+    { key = "twoPortals", text = L["Two portals, group chat"], hint = L["Said once in party or raid chat when the second portal opens. The switch is under Shop."] },
     { key = "wrongPortal", text = L["Clicked the wrong portal"], hint = L["They write after ending up in another city than they paid for. Said once."] },
     { key = "wrongPortalMaybe", text = L["Says it was the wrong portal"], hint = L["The same when it could not be seen where they went."] },
     { key = "noRunes", text = L["Out of runes"], hint = L["You have no Rune of Portals left."] },

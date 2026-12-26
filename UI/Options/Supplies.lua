@@ -112,8 +112,6 @@ end
 function Supplies.Build(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Section(L["Food & water"], ENTRIES)
-  left:Section(L["Mana"], Settings.MANA)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Card(L["In your bags"], ranks)
-  Kit.Logs(right)
 end

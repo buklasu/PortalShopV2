@@ -26,8 +26,18 @@ local function shopFooter(holder)
   return FOOT_PAD + RESET_WIDTH + 8 + SETUP_WIDTH + FOOT_PAD
 end
 
--- The column is as tall as the page: the coin sound sits on the Trades page and
--- the runes share the Group card.
+-- Where you stand in this city, for whoever asks.
+local function standCard(col)
+  local text = col:Caption("", nil, Kit.COLUMN)
+  Kit.OnRefresh(function()
+    text:SetText(string.format(L["Told to anyone who asks where you are. For %s:"], ns.Portals:Where()))
+  end)
+  col:Take(24)
+  Kit.Field(col.parent, col.x, col.y, Kit.COLUMN, ns.Help.Spot, ns.Help.SetSpot)
+  col:Take(Kit.FIELD_HEIGHT + 6)
+end
+
+-- The coin sound sits on the Trades page and the runes share the Group card.
 local function groupEntries()
   local list = {}
   for _, entry in ipairs(Settings.GROUP) do
@@ -45,7 +55,19 @@ local function shopPage(page)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Section(L["Group"], groupEntries())
   right:Section(L["Guild & friends"], Settings.GUILD)
-  right:Section(L["Window"], Settings.WINDOW)
+  right:Card(L["Where you stand"], standCard)
+end
+
+local function lookPage(page)
+  local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
+  left:Section(L["Window"], Settings.WINDOW)
+  local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
+  right:Section(L["Mana"], Settings.MANA)
+end
+
+local function deckPage(page)
+  local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
+  left:Section(L["Steam Deck"], Settings.DECK)
 end
 
 local function adsPage(page)
@@ -85,7 +107,7 @@ ns.Hub:AddPage({
 })
 
 ns.Hub:AddPage({
-  key = "chat", name = L["Chat"], subtitle = L["Words that make PortalShop skip a request."],
+  key = "chat", name = L["Chat"], subtitle = L["Which chat is skipped, your conversations and their logs."],
   note = L["Saved as you type."], build = Kit.Chat.Build, show = Kit.RefreshAll,
 })
 
@@ -96,6 +118,15 @@ ns.Hub:AddPage({
 ns.Hub:AddPage({
   key = "tavern", name = "Inn Finder", subtitle = "Scroll of Liminal Passage: tips and ready messages.",
   note = SAVED, build = Kit.Tavern.Build, show = Kit.RefreshAll,
+})
+
+ns.Hub:AddPage({
+  key = "look", name = L["Look"], subtitle = L["How PortalShop looks and what it shows."],
+  note = SAVED, build = lookPage, show = Kit.RefreshAll,
+})
+ns.Hub:AddPage({
+  key = "deck", name = L["Steam Deck"], subtitle = L["Playing with the pad: trades, the small view and the window."],
+  note = SAVED, build = deckPage, show = Kit.RefreshAll,
 })
 
 function Options:Toggle()

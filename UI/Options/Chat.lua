@@ -65,6 +65,8 @@ end
 function ChatPage.Build(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Card(L["Ignore chat with these words"], wordBox)
+  left:Card(L["Always skipped"], builtIn)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
-  right:Card(L["Always skipped"], builtIn)
+  right:Section(L["Conversations"], ns.UI.Settings.TALK)
+  Kit.Logs(right)
 end

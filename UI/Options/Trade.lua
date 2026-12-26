@@ -33,11 +33,6 @@ local function steps(col)
   end
 end
 
-SWITCHES[#SWITCHES + 1] = {
-  key = "warnTwoPortals", text = L["Warn the group about two portals"],
-  hint = L["Two of your portals open at once: one line in party or raid chat with both names. Edit it under Whispers > Problems."],
-}
-
 for _, entry in ipairs(UI.Settings.GROUP) do
   if entry.key == "paidSound" then SWITCHES[#SWITCHES + 1] = entry end
 end
@@ -45,16 +40,6 @@ end
 function TradePage.Build(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Section(L["Trade window"], SWITCHES)
-  left:Section(L["Steam Deck"], UI.Settings.DECK)
   local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
   right:Card(L["How a trade goes"], steps)
-  right:Card(L["Where you stand"], function(col)
-    local text = col:Caption("", nil, Kit.COLUMN)
-    Kit.OnRefresh(function()
-      text:SetText(string.format(L["Told to anyone who asks where you are. For %s:"], ns.Portals:Where()))
-    end)
-    col:Take(24)
-    Kit.Field(col.parent, col.x, col.y, Kit.COLUMN, ns.Help.Spot, ns.Help.SetSpot)
-    col:Take(Kit.FIELD_HEIGHT + 6)
-  end)
 end
