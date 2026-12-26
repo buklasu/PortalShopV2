@@ -166,12 +166,44 @@ local function lastLine(talk)
   return prefix .. line.text
 end
 
+-- What you began to write to each of them and did not send. It waits with them,
+-- also over a reload, until you send it or throw it away.
+local draftOf                  -- whose text is in the box now
+
+local function drafts()
+  local global = ns.db.global
+  global.drafts = global.drafts or {}
+  return global.drafts
+end
+
+function TalkPanel.Draft(key)
+  local entry = key and drafts()[key]
+  return entry and entry.text or nil
+end
+
+local function keepDraft()
+  if not draftOf then return end
+  local text = field:GetText() or ""
+  local blank = ns.Templates.IsBlank(text)
+  local had = drafts()[draftOf.key]
+  drafts()[draftOf.key] = not blank and { name = draftOf.name, text = text } or nil
+  return blank ~= (had == nil)
+end
+
+local function swapDraft(talk)
+  if (talk and talk.key) == (draftOf and draftOf.key) then return end
+  keepDraft()
+  draftOf = talk and { key = talk.key, name = talk.name } or nil
+  field:SetText(talk and TalkPanel.Draft(talk.key) or "")
+  ns.Voice.Loaded()
+end
+
 -- Only who the shop is about now; everyone else is in History.
 local RECENT = 180
 
 local function current(talk)
   local key = talk.key
-  if talk.pinned or key == selected then return true end
+  if talk.pinned or key == selected or TalkPanel.Draft(key) then return true end
   if Customers:Find(key) then return true end
   local order = ns.Supplies:Find(key)
   if order and not order.hidden then return true end
@@ -179,6 +211,7 @@ local function current(talk)
 end
 
 local function shown(talk)
+  if TalkPanel.Draft(talk.key) then return true end
   -- Lost (in another group, declined, no answer) leave the list until they write again.
   local last = talk.lines[#talk.lines]
   if last and last.who ~= "them" and talk.key ~= selected and TalkPanel.Outcome(talk) == "lost" then return false end
@@ -277,7 +310,9 @@ local function showList(talks)
     row.bg:SetColor(picked and C.raised or C.surface)
     row.name:SetText(talk.pinned and ("* " .. talk.name) or talk.name)
     UI.Color(row.name, classColor(talk.key))
-    row.last:SetText(lastLine(talk))
+    local draft = TalkPanel.Draft(talk.key)
+    row.last:SetText(draft and string.format(L["Not sent: %s"], draft) or lastLine(talk))
+    UI.Color(row.last, draft and C.gold or C.dim)
     local unread = (talk.unread or 0) > 0
     row.dot:SetShown(unread)
     local outcome, owed = TalkPanel.Outcome(talk)
@@ -490,8 +525,7 @@ function TalkPanel.VoiceOff(keepOpen)
   TalkPanel.PaintVoice()
 end
 
-local function toggleVoice()
-  if ns.Voice.Key() then return ns.Voice.Off() end
+function TalkPanel.VoiceHere()
   local talk = selected and ns.Talk.Get(selected)
   if not talk then return end
   if ns.small then picked = selected end
@@ -499,11 +533,16 @@ local function toggleVoice()
   TalkPanel:Refresh()
 end
 
+local function toggleVoice()
+  if ns.Voice.Key() then ns.Voice.Off() else TalkPanel.VoiceHere() end
+end
+
 -- A long story: the newest part of it, the rest is in the History window.
 local MAX_BUBBLES = 250
 
 local function showTalk(talk)
   bubbles.Reset()
+  swapDraft(talk)
   panel.who:SetText(talk and talk.name or L["Pick a conversation"])
   UI.Color(panel.who, talk and classColor(talk.key) or C.dim)
   panel.state:SetText(talk and statusOf(talk.key) or "")
@@ -515,7 +554,7 @@ local function showTalk(talk)
     panel:SetAlpha(talk and 1 or 0)
     panel:EnableMouse(talk ~= nil)
     local voice = ns.Voice.Key() ~= nil and not TalkPanel.past
-    local writing = talk ~= nil and (replying or voice)
+    local writing = talk ~= nil and (replying or voice or TalkPanel.Draft(talk.key) ~= nil)
     panel.quick:SetShown(writing)
     field:SetShown(writing)
     panel.send:SetShown(writing)
@@ -526,6 +565,7 @@ local function showTalk(talk)
   end
   TalkPanel.PaintVoice(talk)
   placeChat()
+  TalkPanel.PaintDrafts()
   if not talk then
     history.child:SetHeight(1)
     return
@@ -623,7 +663,7 @@ function TalkPanel:Follow()
   if not panel then return end
   TalkPanel.past = nil
   if ns.Voice.Key() then picked = ns.Voice.Key() end
-  if picked and not ns.Voice.Key() and not dealing(picked) then
+  if picked and not ns.Voice.Key() and not TalkPanel.Draft(picked) and not dealing(picked) then
     local talk = ns.Talk.Get(picked)
     if not talk or time() - wroteAt(talk) > WROTE then picked = nil end
   end
@@ -736,16 +776,27 @@ end
 
 local function sendTyped()
   local text = field:GetText()
+  -- To the one it was written to, whoever is picked by now.
+  local talk = draftOf
+  if not talk then return end
   field:SetText("")
+  keepDraft()
   field:ClearFocus()
-  local talk = ns.Talk.Get(selected)
-  if talk and text and not ns.Templates.IsBlank(text) then
+  if text and not ns.Templates.IsBlank(text) then
     ns.Talk.Send(talk.name, strtrim((string.gsub(text, "%s+", " "))))
   end
   ns.Voice.Sent()
   TalkPanel:Refresh()
 end
 TalkPanel.SendTyped = sendTyped
+
+function TalkPanel.DropDraft()
+  field:SetText("")
+  keepDraft()
+  field:ClearFocus()
+  ns.Voice.Sent()
+  TalkPanel:Refresh()
+end
 
 local function quickAction(action)
   local talk = ns.Talk.Get(selected)
@@ -962,6 +1013,31 @@ local function showPill(main)
   pill.text:SetText(string.format(L["Yes or no: %d"], count))
 end
 
+-- Deck: there is no list, so whoever has an unsent text gets a button on top.
+local waits
+function TalkPanel.PaintDrafts()
+  if not ns.small then return end
+  local key, entry
+  for other, one in pairs(drafts()) do
+    if not (draftOf and draftOf.key == other) and (not key or other < key) then key, entry = other, one end
+  end
+  if not waits then
+    if not key then return end
+    waits = UI.Button(panel, "", 200, 34, C.gold, C.ground)
+    waits.label:SetFont(UI.TITLE_FONT, 16, "")
+    waits:SetPoint("BOTTOMRIGHT", panel, "TOPLEFT", -6, -34)
+    waits:SetScript("OnClick", function(self)
+      TalkPanel.past, picked = nil, nil
+      TalkPanel:Pick(self.key, self.name)
+    end)
+  end
+  waits:SetShown(key ~= nil)
+  if key then
+    waits.key, waits.name = key, entry.name
+    waits.label:SetText(string.format(L["Not sent: %s"], ns.Templates.FirstName(entry.name)))
+  end
+end
+
 -- Building ------------------------------------------------------------------
 
 local function newScroll(parent, width)
@@ -1043,6 +1119,16 @@ local function buildInput()
   field:SetMaxLetters(250)
   field:SetMultiLine(true)
   field:SetTextInsets(10, 10, ns.small and 6 or 5, 4)
+  -- While you stand in the box: X sends, B throws it away.
+  if field.EnableGamePadButton then
+    field:EnableGamePadButton(false)
+    field:HookScript("OnEditFocusGained", function(self) self:EnableGamePadButton(true) end)
+    field:HookScript("OnEditFocusLost", function(self) self:EnableGamePadButton(false) end)
+    field:HookScript("OnGamePadButtonDown", function(_, button) ns.Voice.Pad(button) end)
+  end
+  field:HookScript("OnMouseDown", function()
+    if not ns.Voice.Key() and ns.Voice.Available() then TalkPanel.VoiceHere() end
+  end)
   field:HookScript("OnTextChanged", function(self)
     local text = self:GetText() or ""
     if string.find(text, "\n", 1, true) then
@@ -1050,6 +1136,7 @@ local function buildInput()
       return
     end
     fitField()
+    if keepDraft() then ns.Changed() end
   end)
   field:SetScript("OnEnterPressed", sendTyped)
   field:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)

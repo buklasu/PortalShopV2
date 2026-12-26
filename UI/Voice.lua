@@ -19,6 +19,7 @@ local LISTEN = "WowVoiceCTRLSHIFTF10"     -- their hidden button: R4 is held
 local key, name                -- who the microphone writes to
 local phase                    -- listen, work, ready, count or fix
 local deadline = 0
+local saidTo                   -- who was open when you began to speak
 local driver = CreateFrame("Frame")
 
 function Voice.Available()
@@ -53,20 +54,15 @@ function Voice.Status()
   if phase == "listen" then return L["Listening..."], C.bad end
   if phase == "work" then return L["Writing it down..."], C.gold end
   if phase == "count" then
-    return string.format(L["Sending in %.1f s   A send   B drop   Y fix"], math.max(0, deadline - GetTime())), C.gold
+    return string.format(L["Sending in %.1f s   X send   B delete   Y fix"], math.max(0, deadline - GetTime())), C.gold
   end
-  if phase == "fix" then return string.format(L["Hold %s and say the last word again   A send"], talkButton()), C.gold end
-  if phase == "ready" then return L["A send   B drop   Y fix"], C.good end
+  if phase == "fix" then return string.format(L["Hold %s and say the last word again   X send"], talkButton()), C.gold end
+  if phase == "ready" then return L["X send   B delete   Y fix"], C.good end
   return string.format(L["Hold %s and speak to %s"], talkButton(), who), C.gold
 end
 
 local function enter(new)
   phase = new
-  local box = field()
-  -- A and B are the message's only while one waits.
-  if box and box.EnableGamePadButton and not InCombatLockdown() then
-    box:EnableGamePadButton(new == "ready" or new == "count" or new == "fix")
-  end
   driver:SetShown(new == "count")
   paint()
 end
@@ -96,8 +92,12 @@ end
 function Voice.Follow(newKey, newName)
   if not key or newKey == key then return end
   if not newKey then return Voice.Off() end
-  key, name = newKey, newName
-  paint()
+  key, name, phase = newKey, newName, nil
+end
+
+-- The box holds another customer's text now.
+function Voice.Loaded()
+  if key then enter(hasText() and "ready" or nil) end
 end
 
 -- Gone out, by hand or by voice.
@@ -106,9 +106,7 @@ function Voice.Sent()
 end
 
 local function drop()
-  field():SetText("")
-  letGo()
-  enter(nil)
+  ns.TalkPanel.DropDraft()
 end
 
 local function send()
@@ -124,6 +122,7 @@ local function hold()
   local box = field()
   if not key or not box or not box:IsVisible() then return end
   if not box:HasFocus() then box:SetFocus() end
+  saidTo = key
   if phase ~= "fix" then toEnd() end
   -- Theirs would say "to Party" now.
   if WowVoiceIndicator then WowVoiceIndicator:Hide() end
@@ -144,11 +143,12 @@ local SIGNALS = {
   F5 = function()
     if not hasText() then return end
     local db = type(WowVoiceDB) == "table" and WowVoiceDB or {}
-    if db.mode == "wait" then return enter("ready") end
+    -- You went to someone else while speaking: then it never goes by itself.
+    if db.mode == "wait" or key ~= saidTo then return enter("ready") end
     deadline = GetTime() + (tonumber(db.countdown) or 2)
     enter("count")
   end,
-  F6 = function() if phase ~= "fix" then send() end end,
+  F6 = function() if key == saidTo and phase ~= "fix" and phase ~= "ready" then send() end end,
   F7 = function() if hasText() then enter("fix") end end,
   F8 = function()
     local text = field():GetText() or ""
@@ -167,9 +167,13 @@ local function onKey(_, pressed)
   if act then act() end
 end
 
-local function onPad(_, button)
-  if not key then return end
-  if button == "PAD1" then send() elseif button == "PAD2" then drop() end
+-- A sends too once you have spoken, as in their own box.
+function Voice.Pad(button)
+  if button == "PAD3" or button == "PAD1" and key and (phase == "ready" or phase == "count" or phase == "fix") then
+    send()
+  elseif button == "PAD2" then
+    drop()
+  end
 end
 
 -- Their button may get its script again (that drops hooks), so this looks each time.
@@ -200,10 +204,6 @@ function Voice.Listen()
   if ready or not box then return end
   ready = true
   box:HookScript("OnKeyDown", onKey)
-  if box.EnableGamePadButton then
-    box:EnableGamePadButton(false)
-    box:HookScript("OnGamePadButtonDown", onPad)
-  end
 end
 
 local waited = 0
@@ -217,11 +217,12 @@ end)
 
 -- A click anywhere but in the shop: you are back in the game, and so is R4.
 function Voice:GLOBAL_MOUSE_DOWN()
-  if not key or (TradeFrame and TradeFrame:IsShown()) then return end
+  local box = field()
+  if not (key or box and box:HasFocus()) or (TradeFrame and TradeFrame:IsShown()) then return end
   for _, frame in ipairs({ ns.TalkPanel:Frame() or false, ns.MainWindow:Frame() or false }) do
     if frame and frame:IsVisible() and frame:IsMouseOver() then return end
   end
-  Voice.Off()
+  if key then Voice.Off() else letGo() end
 end
 
 function Voice:OnEnable()

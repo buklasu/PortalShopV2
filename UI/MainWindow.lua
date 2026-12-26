@@ -579,7 +579,8 @@ local function showDeck(row, who, city, tint)
   if not ns.small then return end
   row.city:SetText(city or "?")
   UI.Color(row.city, tint or C.gold)
-  row.said:SetText((string.gsub(lastSaid(who.key), "\n", " ")))
+  local draft = ns.TalkPanel.Draft(who.key)
+  row.said:SetText(draft and UI.Colored(string.format(L["Not sent: %s"], draft), C.gold) or (string.gsub(lastSaid(who.key), "\n", " ")))
   local current, mine = ns.TalkPanel.Selected()
   local on = current == who.key
   UI.Paint(row.tile, on and C.accent or C.white, on and 0.13 or TILE_ALPHA)

@@ -1518,3 +1518,11 @@ L["Sending in %.1f s   A send   B drop   Y fix"] = true
 L["Hold %s and say the last word again   A send"] = true
 L["A send   B drop   Y fix"] = true
 L["Hold %s and speak to %s"] = true
+
+L["Not sent: %s"] = true
+L["Throw it away"] = true
+L["Clears what you wrote to them and did not send."] = true
+
+L["Sending in %.1f s   X send   B delete   Y fix"] = true
+L["Hold %s and say the last word again   X send"] = true
+L["X send   B delete   Y fix"] = true
