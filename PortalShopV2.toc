@@ -124,6 +124,7 @@ UI\CastButton.lua
 UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua
+UI\Voice.lua
 UI\TalkPanel.lua
 UI\History.lua
 UI\TavernPanel.lua

@@ -425,6 +425,50 @@ local function toBottom()
   end)
 end
 
+-- The microphone: lit while your voice goes to the one who is open here.
+local voiceLine = false
+local VOICE_LINE = 24
+function TalkPanel.PaintVoice(talk)
+  if not panel or not panel.mic then return end
+  if talk == nil then talk = selected and ns.Talk.Get(selected) end
+  local past = TalkPanel.past or filter == "history"
+  panel.mic:SetShown(talk ~= nil and not past and ns.Voice.Available())
+  local text, color = ns.Voice.Status()
+  panel.mic.bg:SetColor(text and color or C.surface)
+  UI.Tint(panel.mic.icon, text and C.ground or C.soft)
+  local on = text ~= nil and talk ~= nil and not past
+  if on then panel.voice:SetText(UI.Colored(text, color)) end
+  if on == voiceLine then return end
+  voiceLine = on
+  panel.voice:SetShown(on)
+  if on then
+    history:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM + VOICE_LINE)
+  elseif not ns.small then
+    history:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM)
+  end
+end
+
+function TalkPanel.Field()
+  return field
+end
+
+function TalkPanel.VoiceOff(keepOpen)
+  if ns.small then
+    replying = keepOpen
+    if not TalkPanel.past then TalkPanel:Follow() end
+  end
+  TalkPanel.PaintVoice()
+end
+
+local function toggleVoice()
+  if ns.Voice.Key() then return ns.Voice.Off() end
+  local talk = selected and ns.Talk.Get(selected)
+  if not talk then return end
+  if ns.small then picked = selected end
+  ns.Voice.On(talk.key, talk.name)
+  TalkPanel:Refresh()
+end
+
 -- A long story: the newest part of it, the rest is in the History window.
 local MAX_BUBBLES = 250
 
@@ -440,7 +484,8 @@ local function showTalk(talk)
     -- Nobody to show: nothing in the way.
     panel:SetAlpha(talk and 1 or 0)
     panel:EnableMouse(talk ~= nil)
-    local writing = talk ~= nil and replying
+    local voice = ns.Voice.Key() ~= nil and not TalkPanel.past
+    local writing = talk ~= nil and (replying or voice)
     panel.quick:SetShown(writing)
     field:SetShown(writing)
     panel.send:SetShown(writing)
@@ -448,8 +493,9 @@ local function showTalk(talk)
     panel.back:SetShown(picked ~= nil)
     panel.now:SetShown(picked == nil and talk ~= nil and not TalkPanel.past)
     TalkPanel.DeckPast(talk)
-    history:SetPoint("BOTTOMLEFT", CHAT_X, writing and BOTTOM or PAD)
+    history:SetPoint("BOTTOMLEFT", CHAT_X, writing and BOTTOM + (voice and 24 or 0) or PAD)
   end
+  TalkPanel.PaintVoice(talk)
   if not talk then
     history.child:SetHeight(1)
     return
@@ -478,7 +524,7 @@ local function tradePartner()
   if key == tradingWith then return key end
   if key and not ns.Talk.Get(key) then return nil end
   tradingWith = key
-  if key and not field:HasFocus() and ns.Templates.IsBlank(field:GetText() or "") then
+  if key and not ns.Voice.Key() and not field:HasFocus() and ns.Templates.IsBlank(field:GetText() or "") then
     selected = key
     list:SetVerticalScroll(0)
   end
@@ -534,9 +580,11 @@ function TalkPanel:Pick(key, name)
   TalkPanel.past = nil
   if picked == key then
     picked = nil
+    ns.Voice.Off()
   else
     if not ns.Talk.Get(key) then ns.Talk.Add(name, "event", L["no messages yet"]) end
     picked = key
+    ns.Voice.Follow(key, name)
   end
   self:Follow()
 end
@@ -544,7 +592,8 @@ end
 function TalkPanel:Follow()
   if not panel then return end
   TalkPanel.past = nil
-  if picked and not dealing(picked) then
+  if ns.Voice.Key() then picked = ns.Voice.Key() end
+  if picked and not ns.Voice.Key() and not dealing(picked) then
     local talk = ns.Talk.Get(picked)
     if not talk or time() - wroteAt(talk) > WROTE then picked = nil end
   end
@@ -620,7 +669,10 @@ function TalkPanel:Refresh()
     return
   end
   if TalkPanel.Bar then TalkPanel.Bar() end
-  if filter == "history" then return TalkPanel.ShowHistory() end
+  if filter == "history" then
+    ns.Voice.Off()
+    return TalkPanel.ShowHistory()
+  end
   local talks = {}
   local partner = tradePartner()
   for _, talk in ipairs(ns.Talk.All()) do
@@ -637,6 +689,7 @@ function TalkPanel:Refresh()
   if not inList then selected = nil end
   if not selected and talks[1] then selected = talks[1].key end
   local current = selected and ns.Talk.Get(selected)
+  ns.Voice.Follow(current and selected, current and current.name)
   if current and not current.keepUnread then ns.Talk.Read(selected) end
   TalkPanel.PaintChips()
   if not ns.small then showList(talks) end
@@ -656,9 +709,13 @@ local function sendTyped()
   field:SetText("")
   field:ClearFocus()
   local talk = ns.Talk.Get(selected)
-  if talk and text and not ns.Templates.IsBlank(text) then ns.Talk.Send(talk.name, text) end
+  if talk and text and not ns.Templates.IsBlank(text) then
+    ns.Talk.Send(talk.name, strtrim((string.gsub(text, "%s+", " "))))
+  end
+  ns.Voice.Sent()
   TalkPanel:Refresh()
 end
+TalkPanel.SendTyped = sendTyped
 
 local function quickAction(action)
   local talk = ns.Talk.Get(selected)
@@ -849,6 +906,7 @@ function TalkPanel.Bar()
   moved = room
   list:SetPoint("TOPLEFT", PAD, -(TOP - 8) - room)
   panel.who:SetPoint("TOPLEFT", CHAT_X, -(TOP - 8) - room)
+  panel.mic:SetPoint("TOPRIGHT", -PAD - 4, -(TOP - 10) - room)
   history:SetPoint("TOPLEFT", CHAT_X, -(TOP + 32) - room)
   list.empty:SetPoint("TOPLEFT", PAD + 4, -TOP - room)
 end
@@ -1210,6 +1268,22 @@ local function build()
   panel.state:SetPoint("TOPLEFT", panel.who, "BOTTOMLEFT", 0, -3)
   panel.state:SetWidth(CHAT_WIDTH)
 
+  panel.mic = CreateFrame("Button", nil, panel)
+  panel.mic:SetSize(ns.small and 40 or 28, ns.small and 32 or 28)
+  panel.mic:SetPoint("TOPRIGHT", -PAD - 4, -(TOP - 10))
+  panel.mic.bg = UI.Box(panel.mic)
+  panel.mic.icon = panel.mic:CreateTexture(nil, "ARTWORK")
+  panel.mic.icon:SetTexture(UI.MIC)
+  panel.mic.icon:SetSize(ns.small and 24 or 18, ns.small and 24 or 18)
+  panel.mic.icon:SetPoint("CENTER")
+  panel.mic:SetScript("OnClick", toggleVoice)
+  UI.Tooltip(panel.mic, L["Speak to this customer"],
+    L["Lit: hold your talk button (R4) and what you say goes to this customer. Click it again, click in the game or close this window, and it goes to the game's chat as always."])
+  panel.voice = UI.Title(panel, ns.small and 18 or 13, C.gold)
+  panel.voice:SetPoint("BOTTOMLEFT", CHAT_X + 2, BOTTOM)
+  panel.voice:Hide()
+  panel:HookScript("OnHide", function() ns.Voice.Off() end)
+
   history = newScroll(panel, CHAT_WIDTH)
   history:SetPoint("TOPLEFT", CHAT_X, -(TOP + 32))
   history:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM)
@@ -1228,7 +1302,7 @@ local function build()
     for _, chip in ipairs(panel.chips) do chip:Hide() end
     close:Hide()
     panel.who:SetFont(UI.TITLE_FONT, 22, "")
-    panel.who:SetWidth(160)
+    panel.who:SetWidth(148)
     panel.state:SetFont(UI.BODY_FONT, 15, "")
     history:SetPoint("TOPLEFT", CHAT_X, -52)
     panel.reply = UI.Button(panel, UI.Upper(L["Reply"]), 64, 32, C.surface, C.text)
@@ -1242,6 +1316,7 @@ local function build()
     panel.back.label:SetFont(UI.TITLE_FONT, 16, "")
     panel.back:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0)
     panel.back:SetScript("OnClick", function()
+      ns.Voice.Off()
       picked = nil
       TalkPanel:Follow()
     end)
@@ -1250,11 +1325,16 @@ local function build()
     panel.hist.label:SetFont(UI.TITLE_FONT, 16, "")
     panel.hist:SetPoint("RIGHT", panel.reply, "LEFT", -6, 0)
     panel.hist:SetScript("OnClick", function()
+      ns.Voice.Off()
       TalkPanel.past, picked, replying = 1, nil, false
       TalkPanel.ShowPast()
     end)
+    panel.mic:ClearAllPoints()
+    panel.mic:SetPoint("RIGHT", panel.hist, "LEFT", -6, 0)
     panel.back:ClearAllPoints()
-    panel.back:SetPoint("RIGHT", panel.hist, "LEFT", -6, 0)
+    panel.back:SetPoint("RIGHT", panel.mic, "LEFT", -6, 0)
+    panel.back:SetWidth(54)
+    panel.back.label:SetText(UI.Upper(L["Back"]))
     panel.older = UI.Button(panel, UI.Upper(L["Older"]), 64, 32, C.surface, C.text)
     panel.newer = UI.Button(panel, UI.Upper(L["Newer"]), 64, 32, C.surface, C.text)
     panel.close = UI.Button(panel, UI.Upper(L["Close"]), 64, 32, C.gold, C.ground)
@@ -1266,7 +1346,7 @@ local function build()
     panel.newer:SetScript("OnClick", function() TalkPanel.past = math.max(1, TalkPanel.past - 1) TalkPanel.ShowPast() end)
     panel.close:SetScript("OnClick", function() TalkPanel:Follow() end)
     panel.now = UI.Title(panel, 15, C.good, "RIGHT")
-    panel.now:SetPoint("RIGHT", panel.hist, "LEFT", -8, 0)
+    panel.now:SetPoint("RIGHT", panel.mic, "LEFT", -8, 0)
     panel.now:SetText(L["Current"])
     field:SetFont(UI.BODY_FONT, 18, "")
     -- The pad's cursor works in it.

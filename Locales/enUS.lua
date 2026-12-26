@@ -1509,3 +1509,12 @@ L["Size now: %s"] = true
 L["Sure? Click again"] = true
 
 L["Hi! Portals are {price}: {cities}. If you have another invite or group, leave it and whisper me the city, I'll invite you."] = true
+
+L["Speak to this customer"] = true
+L["Lit: hold your talk button (R4) and what you say goes to this customer. Click it again, click in the game or close this window, and it goes to the game's chat as always."] = true
+L["Listening..."] = true
+L["Writing it down..."] = true
+L["Sending in %.1f s   A send   B drop   Y fix"] = true
+L["Hold %s and say the last word again   A send"] = true
+L["A send   B drop   Y fix"] = true
+L["Hold %s and speak to %s"] = true

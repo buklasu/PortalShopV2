@@ -1,0 +1,229 @@
+local _, ns = ...
+
+local L = ns.L
+local C = ns.UI.C
+
+local Voice = ns.addon:NewModule("Voice", "AceEvent-3.0")
+ns.Voice = Voice
+
+-- Dictation with "My Steam Deck Gets Me" (hold R4 and speak): that app listens
+-- and types, and its addon sends to the game's chat. With the microphone lit in
+-- Conversations the same R4 writes to the customer who is open there instead.
+-- The app types into whatever text box has the focus, so ours takes it the
+-- moment R4 is held, and gives it back when the message is gone.
+-- Nothing of theirs is changed: without the light it all works as before.
+
+local THEIRS = "MySteamDeckGetsMe"
+local LISTEN = "WowVoiceCTRLSHIFTF10"     -- their hidden button: R4 is held
+
+local key, name                -- who the microphone writes to
+local phase                    -- listen, work, ready, count or fix
+local deadline = 0
+local driver = CreateFrame("Frame")
+
+function Voice.Available()
+  return ns.AddonLoaded(THEIRS) or _G[LISTEN] ~= nil
+end
+
+function Voice.Key()
+  return key
+end
+
+local function talkButton()
+  return type(WowVoiceSetup) == "table" and WowVoiceSetup.button or "R4"
+end
+
+local function field()
+  return ns.TalkPanel.Field()
+end
+
+local function hasText()
+  local box = field()
+  return box ~= nil and not ns.Templates.IsBlank(box:GetText() or "")
+end
+
+local function paint()
+  ns.TalkPanel.PaintVoice()
+end
+
+-- The line under the name while the light is on.
+function Voice.Status()
+  if not key then return nil end
+  local who = ns.Templates.FirstName(name)
+  if phase == "listen" then return L["Listening..."], C.bad end
+  if phase == "work" then return L["Writing it down..."], C.gold end
+  if phase == "count" then
+    return string.format(L["Sending in %.1f s   A send   B drop   Y fix"], math.max(0, deadline - GetTime())), C.gold
+  end
+  if phase == "fix" then return string.format(L["Hold %s and say the last word again   A send"], talkButton()), C.gold end
+  if phase == "ready" then return L["A send   B drop   Y fix"], C.good end
+  return string.format(L["Hold %s and speak to %s"], talkButton(), who), C.gold
+end
+
+local function enter(new)
+  phase = new
+  local box = field()
+  -- A and B are the message's only while one waits.
+  if box and box.EnableGamePadButton and not InCombatLockdown() then
+    box:EnableGamePadButton(new == "ready" or new == "count" or new == "fix")
+  end
+  driver:SetShown(new == "count")
+  paint()
+end
+
+local function letGo()
+  local box = field()
+  if box then box:ClearFocus() end
+end
+
+function Voice.Off()
+  if not key then return end
+  key, name = nil, nil
+  enter(nil)
+  letGo()
+  -- What you said and did not send stays in the box.
+  ns.TalkPanel.VoiceOff(hasText())
+end
+
+function Voice.On(newKey, newName)
+  if not Voice.Available() or not newKey then return end
+  key, name = newKey, newName
+  Voice.Listen()
+  enter(hasText() and "ready" or nil)
+end
+
+-- Another conversation was opened: the light goes with you.
+function Voice.Follow(newKey, newName)
+  if not key or newKey == key then return end
+  if not newKey then return Voice.Off() end
+  key, name = newKey, newName
+  paint()
+end
+
+-- Gone out, by hand or by voice.
+function Voice.Sent()
+  if key then enter(nil) end
+end
+
+local function drop()
+  field():SetText("")
+  letGo()
+  enter(nil)
+end
+
+local function send()
+  if hasText() then ns.TalkPanel.SendTyped() else drop() end
+end
+
+local function toEnd()
+  local box = field()
+  box:SetCursorPosition(#(box:GetText() or ""))
+end
+
+local function hold()
+  local box = field()
+  if not key or not box or not box:IsVisible() then return end
+  if not box:HasFocus() then box:SetFocus() end
+  if phase ~= "fix" then toEnd() end
+  -- Theirs would say "to Party" now.
+  if WowVoiceIndicator then WowVoiceIndicator:Hide() end
+  if phase == "fix" then return end
+  enter("listen")
+end
+
+local function idle()
+  if phase == "fix" then return end
+  if hasText() then return enter("ready") end
+  letGo()
+  enter(nil)
+end
+
+-- What the app tells its addon, by keys that type nothing. They come here while
+-- our box has the focus.
+local SIGNALS = {
+  F5 = function()
+    if not hasText() then return end
+    local db = type(WowVoiceDB) == "table" and WowVoiceDB or {}
+    if db.mode == "wait" then return enter("ready") end
+    deadline = GetTime() + (tonumber(db.countdown) or 2)
+    enter("count")
+  end,
+  F6 = function() if phase ~= "fix" then send() end end,
+  F7 = function() if hasText() then enter("fix") end end,
+  F8 = function()
+    local text = field():GetText() or ""
+    local from = string.find(text, "%S+%s*$")
+    if from then field():HighlightText(from - 1, #text) end
+  end,
+  F9 = toEnd,
+  F10 = hold,
+  F11 = function() if phase ~= "fix" then enter("work") end end,
+  F12 = idle,
+}
+
+local function onKey(_, pressed)
+  if not key or not (IsShiftKeyDown() and IsControlKeyDown()) then return end
+  local act = SIGNALS[pressed]
+  if act then act() end
+end
+
+local function onPad(_, button)
+  if not key then return end
+  if button == "PAD1" then send() elseif button == "PAD2" then drop() end
+end
+
+-- Their button may get its script again (that drops hooks), so this looks each time.
+local function followTheirs()
+  local button = _G[LISTEN]
+  if not button then return end
+  local script = button:GetScript("OnClick")
+  if button.portalShopSeen == script then return end
+  button.portalShopSeen = script
+  button:HookScript("OnClick", function() if key then hold() end end)
+end
+
+-- A channel picked on their wheel: you want the game's chat again.
+local wheelSeen, channelWas
+local function followWheel()
+  if wheelSeen or not WowVoiceRing then return end
+  wheelSeen = true
+  local function channel() return type(WowVoiceDB) == "table" and WowVoiceDB.channel or nil end
+  WowVoiceRing:HookScript("OnShow", function() channelWas = channel() end)
+  WowVoiceRing:HookScript("OnHide", function() if key and channel() ~= channelWas then Voice.Off() end end)
+end
+
+local ready
+function Voice.Listen()
+  followTheirs()
+  followWheel()
+  local box = field()
+  if ready or not box then return end
+  ready = true
+  box:HookScript("OnKeyDown", onKey)
+  if box.EnableGamePadButton then
+    box:EnableGamePadButton(false)
+    box:HookScript("OnGamePadButtonDown", onPad)
+  end
+end
+
+local waited = 0
+driver:Hide()
+driver:SetScript("OnUpdate", function(_, elapsed)
+  waited = waited + elapsed
+  if waited < 0.1 then return end
+  waited = 0
+  paint()
+end)
+
+-- A click anywhere but in the shop: you are back in the game, and so is R4.
+function Voice:GLOBAL_MOUSE_DOWN()
+  if not key or (TradeFrame and TradeFrame:IsShown()) then return end
+  for _, frame in ipairs({ ns.TalkPanel:Frame() or false, ns.MainWindow:Frame() or false }) do
+    if frame and frame:IsVisible() and frame:IsMouseOver() then return end
+  end
+  Voice.Off()
+end
+
+function Voice:OnEnable()
+  pcall(self.RegisterEvent, self, "GLOBAL_MOUSE_DOWN")
+end
