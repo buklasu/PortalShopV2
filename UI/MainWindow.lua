@@ -140,6 +140,20 @@ local function buildConjureCell(index)
   return conjureCells[index]
 end
 
+-- The whole name of the city when the tile has room for it, the short one when not.
+local function nameCell(cell, width)
+  if not cell.city then return end
+  cell.label:SetWidth(0)
+  cell.label:SetText(cell.city)
+  local room = width - SEG_ICON - 22
+  if ns.small then
+    local count = cell.narrow and "0:00" or L["closed"]
+    cell.count:SetText(count)
+    room = room - (cell.count:GetStringWidth() or 0) - 8
+  end
+  if (cell.label:GetStringWidth() or 0) > room then cell.label:SetText(cell.short) end
+end
+
 local function layoutCell(cell, index, count)
   local line = math.floor((index - 1) / SEGS_PER_LINE)
   local column = (index - 1) % SEGS_PER_LINE
@@ -148,6 +162,7 @@ local function layoutCell(cell, index, count)
   cell:SetWidth(width)
   cell.wide = width >= SEG_WIDE
   cell.narrow = width < 110
+  nameCell(cell, width)
   cell.label:SetWidth(width - SEG_ICON - 20)
   cell:ClearAllPoints()
   cell:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + column * (width + SEG_GAP),
@@ -180,7 +195,8 @@ local function rebuildCells()
     cell.tint = UI.TINTS[portal.key] or C.accent
     cell.unit = L["waiting"]
     cell.icon:SetTexture(ns.CityIcon(portal) or UI.UNKNOWN_ICON)
-    cell.label:SetText(UI.SHORT[portal.key] or UI.Upper(portal.name or ""))
+    cell.city = UI.Upper(portal.name or "")
+    cell.short = UI.SHORT[portal.key] or cell.city
     cell:SetAttribute("type", "spell")
     cell:SetAttribute("spell", portal.spellName)
     cell:Show()
