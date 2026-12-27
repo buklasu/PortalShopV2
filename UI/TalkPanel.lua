@@ -644,7 +644,7 @@ end
 
 -- The microphone: lit while your voice goes to the one who is open here.
 local voiceLine = false
-local VOICE_LINE = 24
+local VOICE_LINE = ns.small and 32 or 25
 
 -- What you write is always all there: the box grows upwards with it, and on the
 -- Deck the whole panel does.
@@ -654,7 +654,7 @@ local function placeChat()
   local open = field:IsShown()
   local bottom = open and BOTTOM + extra + (voiceLine and VOICE_LINE or 0) or ns.small and (panel.quick:IsShown() and PAD + QUICK_HEIGHT + 6 or PAD) or BOTTOM
   history:SetPoint("BOTTOMLEFT", CHAT_X, bottom)
-  panel.voice:SetPoint("BOTTOMLEFT", CHAT_X + 2, BOTTOM + extra)
+  panel.ear:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM + extra - 2)
   if ns.small then panel:SetHeight(DECK_HEIGHT + (open and extra or 0)) end
 end
 
@@ -687,12 +687,25 @@ function TalkPanel.PaintVoice(talk)
   local text, color = ns.Voice.Status()
   panel.mic.bg:SetColor(text and color or C.surface)
   UI.Tint(panel.mic.icon, text and C.ground or C.soft)
-  local on = text ~= nil and talk ~= nil and not past
-  if on then panel.voice:SetText(UI.Colored(text, color)) end
+  -- The plate over the field is there whenever you can write: dark while it
+  -- waits, red while it listens. The chat ends above it.
+  local on = talk ~= nil and not past and field:IsShown() and ns.Voice.Available()
+  if on then
+    local phase = ns.Voice.Phase()
+    ns.Ear.Paint(panel.ear, phase == "listen" and "F10" or phase == "work" and "F11" or nil)
+    panel.voice:SetText(text and phase ~= "listen" and phase ~= "work" and UI.Colored(text, color) or "")
+  end
   if on == voiceLine then return end
   voiceLine = on
+  panel.ear:SetShown(on)
   panel.voice:SetShown(on)
   placeChat()
+end
+
+-- Who the field writes to now.
+function TalkPanel.With()
+  local talk = selected and ns.Talk.Get(selected)
+  return talk and talk.name or nil
 end
 
 function TalkPanel.Field()
@@ -1613,6 +1626,7 @@ local function buildInput()
     field:HookScript("OnShow", function(self) hear(self:HasFocus()) end)
     hear(false)
   end
+  if ns.Voice.Available() then ns.Voice.Listen() end
   field:HookScript("OnMouseDown", function()
     if not ns.Voice.Key() and ns.Voice.Available() then TalkPanel.VoiceHere() end
   end)
@@ -1940,7 +1954,14 @@ local function build()
   UI.Tooltip(panel.mic, L["Speak to this customer"],
     L["Lit: hold your talk button (R4) and what you say goes to this customer. Click it again, click in the game or close this window, and it goes to the game's chat as always."])
   panel.voice = UI.Title(panel, ns.small and 18 or 13, C.gold)
-  panel.voice:SetPoint("BOTTOMLEFT", CHAT_X + 2, BOTTOM)
+  panel.ear = ns.Ear.Plate(panel, ns.small)
+  panel.ear:SetPoint("BOTTOMLEFT", CHAT_X, BOTTOM)
+  panel.ear:SetScript("OnClick", function()
+    if not ns.Voice.Key() then TalkPanel.VoiceHere() end
+    field:SetFocus()
+  end)
+  panel.ear:Hide()
+  panel.voice:SetPoint("LEFT", panel.ear, "RIGHT", 8, 0)
   panel.voice:Hide()
   panel:HookScript("OnHide", function() ns.Voice.Off() end)
 

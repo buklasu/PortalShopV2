@@ -63,6 +63,12 @@ function Words.Forget(word)
   build()
 end
 
+-- Another spelling for a word that is learned already.
+function Words.Rename(word, better)
+  for _, entry in ipairs(store()) do if entry.word == word then entry.word = better end end
+  build()
+end
+
 function Words.Fix(text, name)
   if not known then build() end
   return Heard.Fix(text, known, name and function(phrase, count) return ns.Similar.Part(phrase, name, count > 1) end)

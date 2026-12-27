@@ -30,8 +30,14 @@ function Voice.Key()
   return key
 end
 
+local byField = false          -- lit by clicking into the field and speaking
+
 local function talkButton()
   return type(WowVoiceSetup) == "table" and WowVoiceSetup.button or "R4"
+end
+
+function Voice.Button()
+  return talkButton()
 end
 
 local function field()
@@ -58,7 +64,7 @@ function Voice.Status()
   end
   if phase == "fix" then return string.format(L["Hold %s and say the last word again   X send"], talkButton()), C.gold end
   if phase == "ready" then return L["X send   B erase, hold: all   Y fix"], C.good end
-  return string.format(L["Hold %s and speak to %s"], talkButton(), who), C.gold
+  return string.format(L["Speak to %s"], who), C.gold
 end
 
 local function enter(new)
@@ -72,8 +78,13 @@ local function letGo()
   if box then box:ClearFocus() end
 end
 
+function Voice.Phase()
+  return key and phase or nil
+end
+
 function Voice.Off()
   if not key then return end
+  byField = false
   key, name = nil, nil
   enter(nil)
   letGo()
@@ -161,7 +172,7 @@ local SIGNALS = {
     if fixedWord() then return enter("ready") end
     local db = type(WowVoiceDB) == "table" and WowVoiceDB or {}
     -- You went to someone else while speaking: then it never goes by itself.
-    if db.mode == "wait" or key ~= saidTo then return enter("ready") end
+    if db.mode == "wait" or byField or key ~= saidTo then return enter("ready") end
     deadline = GetTime() + (tonumber(db.countdown) or 2)
     enter("count")
   end,
@@ -181,8 +192,20 @@ local SIGNALS = {
   F12 = idle,
 }
 
-local function onKey(_, pressed)
-  if not key or not (IsShiftKeyDown() and IsControlKeyDown()) then return end
+-- The field of Conversations. You need not light the microphone: click into the
+-- field and speak. Then nothing goes out by itself, X sends.
+local function onSignal(pressed)
+  if not key then
+    if pressed == "F10" then
+      byField = true
+      ns.TalkPanel.VoiceHere()
+    end
+    if not key then
+      byField = false
+      if pressed == "F5" or pressed == "F6" then ns.Words.FixBox(field(), ns.TalkPanel.With()) end
+      return
+    end
+  end
   local act = SIGNALS[pressed]
   if not act then return end
   -- What was written down wrong is put right first. A word picked in the middle
@@ -197,27 +220,18 @@ end
 
 -- Any other field of the shop: click into it, hold R4 and speak. What was there
 -- is replaced. tell gets "listen", "work" or nil.
-local watched = {}
-
 function Voice.Watch(box, tell, came)
-  watched[#watched + 1] = { box = box, tell = tell }
-  local function hear(phase_)
-    if phase_ == "listen" then
+  ns.Ear.Hang(box, function(pressed)
+    if pressed == "F10" then
       box:HighlightText()
       if WowVoiceIndicator then WowVoiceIndicator:Hide() end
+      return tell("listen")
     end
-    tell(phase_)
-  end
-  watched[#watched].hear = hear
-  box:HookScript("OnKeyDown", function(_, pressed)
-    if not (IsShiftKeyDown() and IsControlKeyDown()) then return end
-    if pressed == "F10" then hear("listen") elseif pressed == "F11" then hear("work")
-    elseif SIGNALS[pressed] then
-      hear(nil)
-      if pressed ~= "F5" and pressed ~= "F6" and pressed ~= "F9" then return end
-      -- The words are in: raw to whoever teaches, put right for all others.
-      if came then came() else ns.Words.FixBox(box) end
-    end
+    if pressed == "F11" then return tell("work") end
+    tell(nil)
+    if pressed ~= "F5" and pressed ~= "F6" and pressed ~= "F9" then return end
+    -- The words are in: raw to whoever teaches, put right for all others.
+    if came then came() else ns.Words.FixBox(box) end
   end)
   box:HookScript("OnEditFocusGained", function() tell(nil) end)
   box:HookScript("OnEditFocusLost", function() tell(nil) end)
@@ -289,7 +303,7 @@ function Voice.Listen()
   local box = field()
   if ready or not box then return end
   ready = true
-  box:HookScript("OnKeyDown", onKey)
+  ns.Ear.Hang(box, onSignal)
 end
 
 local waited = 0

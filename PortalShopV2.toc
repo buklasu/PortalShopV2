@@ -133,6 +133,7 @@ UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua
 UI\Radar.lua
+UI\Ear.lua
 UI\Voice.lua
 UI\AltPicker.lua
 UI\TalkPanel.lua
