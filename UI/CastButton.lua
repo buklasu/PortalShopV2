@@ -732,13 +732,6 @@ local function showIdle()
   end
 end
 
--- Is the portal to that city being cast just now.
-function CastButton.Opening(dest)
-  if not casting or castKind ~= "portal" then return false end
-  local portal = ns.Portals:Get(dest)
-  return portal ~= nil and portal.spellName == castSpell
-end
-
 function CastButton:Refresh()
   if not button then return end
   -- With your teleports under them the words begin at the top.

@@ -38,14 +38,12 @@ end
 local LOOK = {
   here = { C.good, L["here"] },
   coming = { C.gold, L["coming"] },
-  stands = { C.soft, L["stands"] },
-  leaving = { { 1, 0.55, 0.35 }, L["going away"] },
+  waiting = { C.soft, L["waiting"] },
   far = { C.bad },
   hidden = { C.dim },
 }
 
 local TRADING = { 0.45, 0.78, 1 }
-local OPENING = { 0.78, 0.6, 1 }
 
 local function placeOf(key, unit)
   local seen = places[key]
@@ -75,7 +73,10 @@ local function look(unit, me, turn)
   local name = ns.UnitFullName(unit)
   if not name then return nil end
   local key = ns.Key(name)
-  local one = { key = key, name = name, state = "far" }
+  local ok, _, class = pcall(UnitClass, unit)
+  class = ok and ns.Text(class) or nil
+  local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+  local one = { key = key, name = name, state = "far", class = color and { color.r, color.g, color.b } or C.text }
   local spot = ns.Position(unit)
   if not me or not spot and ns.CanSee(unit) then
     one.state = "hidden"
@@ -87,7 +88,7 @@ local function look(unit, me, turn)
     if metres <= FAR then
       local pace = paceOf(key, metres)
       one.metres, one.angle = metres, atan2(east, north) + turn
-      one.state = metres <= HERE and "here" or pace < -PACE and "coming" or pace > PACE and "leaving" or "stands"
+      one.state = metres <= HERE and "here" or pace < -PACE and "coming" or "waiting"
       return one
     end
   end
@@ -133,11 +134,10 @@ local function word(one, customer)
   local move, color = LOOK[one.state][2] or one.place or L["another zone"], LOOK[one.state][1]
   if one.trading then return L["trading"], TRADING end
   if not customer then return move, color end
-  if customer.status == "ported" then return L["got portal"], OPENING end
+  if customer.status == "ported" then return L["done"], C.good end
   if customer.status ~= "paid" then return move, color end
-  if customer.dest and ns.CastButton.Opening(customer.dest) then return L["casting portal"], OPENING end
-  if one.state == "here" or one.state == "stands" then return L["paid, waiting"], C.good end
-  return string.format(L["paid, %s"], move), color
+  if one.state == "here" or one.state == "waiting" then return L["paid, waiting"], C.good end
+  return L["paid"], C.good
 end
 
 local function texture(parent, file, size, layer, sub, add)
@@ -199,11 +199,12 @@ local function drawDisc(elapsed)
       for _, part in ipairs({ dot.glow, dot.rim, dot.core }) do part:SetPoint("CENTER", dot.x, dot.y) end
       UI.Tint(dot.core, color)
       UI.Tint(dot.glow, color, one.state == "coming" and 0.55 + 0.4 * sin(now * 6) or 0.4)
-      local text = ns.Templates.FirstName(one.name) .. " " .. UI.Colored(distance(one), color)
-      if text ~= dot.said then
-        dot.said = text
-        dot.text:SetText(text)
+      -- Only the first name, in the color of their class; the metres are in the rows.
+      if one.name ~= dot.said then
+        dot.said = one.name
+        dot.text:SetText(ns.Templates.FirstName(one.name))
       end
+      UI.Color(dot.text, one.class)
       labels[#labels + 1] = dot
     end
   end
