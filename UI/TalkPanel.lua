@@ -361,7 +361,6 @@ local function kindIcon(icon, dest, supply)
   local portal = dest and (ns.PortalByKey(dest) or first)
   local item = not dest and (supply == "food" and BEST_FOOD or BEST_WATER) or nil
   icon:SetTexture(portal and ns.SpellIcon(portal.spell) or ns.ItemIcon(item or BEST_WATER))
-  UI.CutOut(icon, item)
 end
 
 -- One small picture before the name, two when they want both.

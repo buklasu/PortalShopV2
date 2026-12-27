@@ -1590,3 +1590,9 @@ L["This one is for nothing: no price, no reminder, no block. Good for this deal,
 L["Taxi Portal, made by BukLasu. Based on PortalShop by Streambliss (MIT licence)."] = true
 L["Moving pictures in the wheel"] = true
 L["The blades, the water, the swirl of a portal and the coin. Off: the same pictures stand still."] = true
+L["Teleports you there. Only yourself."] = true
+L["My teleports by the wheel"] = true
+L["Small round buttons for the cities you can teleport to yourself."] = true
+L["For yourself"] = true
+L["You open it yourself"] = true
+L["You make it yourself"] = true

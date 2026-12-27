@@ -534,21 +534,9 @@ function UI.CircleIcon(parent, size, layer)
       mask:SetTexture(UI.ROUND, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
       mask:SetAllPoints(icon)
       icon:AddMaskTexture(mask)
-      icon.mask = mask
     end
   end
   return icon
-end
-
--- The game's water and food icons have a black square around them: the best two
--- are cut out along their edge instead. Everything else stays round.
-local SHAPES = { [8079] = "cutwater", [22895] = "cutfood" }
-function UI.CutOut(icon, item)
-  if not icon.mask then return end
-  local file = item and SHAPES[item] and ns.MEDIA .. "media\\" .. SHAPES[item] or UI.ROUND
-  if icon.shape == file then return end
-  icon.shape = file
-  icon.mask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 end
 
 function UI.Ordinal(count)

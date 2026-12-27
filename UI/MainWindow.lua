@@ -13,7 +13,7 @@ local PAD = 14
 local INNER = WIDTH - PAD * 2
 local HERO_TOP = 62
 local HERO_HEIGHT = 104
-local STRIP_BASE = HERO_TOP + HERO_HEIGHT + 8
+local STRIP_BASE = HERO_TOP + HERO_HEIGHT + 13
 local function stripTop()
   return STRIP_BASE + (ns.ManaBar.Shown() and ns.ManaBar.HEIGHT + 8 or 0)
 end
@@ -68,7 +68,7 @@ local BUTTON_ROW = 32
 local function shrink()
   WIDTH, PAD, INNER = 300, 10, 280
   HERO_TOP, HERO_HEIGHT = 46, 72
-  STRIP_BASE = HERO_TOP + HERO_HEIGHT + 6
+  STRIP_BASE = HERO_TOP + HERO_HEIGHT + 8
   CARD_GAP, ROWS, MIN_ROWS = 4, 5, 5
   SEG_HEIGHT, SEG_ICON, stripHeight = 30, 20, 30
   CARD_HEAD, CARD_BOTTOM = 20, 0
@@ -1409,6 +1409,12 @@ local function build()
   UI.Window(frame)
   buildHeader()
   ns.CastButton:Build(frame, INNER, HERO_HEIGHT):SetPoint("TOPLEFT", PAD, -HERO_TOP)
+  local mine = ns.Teleports.Build(frame, ns.small and 20 or 24)
+  if ns.small then
+    mine:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -PAD - 3, -HERO_TOP - HERO_HEIGHT + 2)
+  else
+    mine:SetPoint("TOPLEFT", PAD + 121, -HERO_TOP - HERO_HEIGHT + 25)
+  end
   ns.ManaBar.Build(frame, INNER):SetPoint("TOPLEFT", PAD, -STRIP_BASE)
   buildStrip()
   buildList()

@@ -3,9 +3,10 @@ local _, ns = ...
 local UI = ns.UI
 local C = UI.C
 
--- What moves inside the wheel: three blades that shut it when there is nothing
--- to do, water over the icon, the swirl of a portal, sparks, a coin. The icon of
--- the spell is always there; all of this is only drawn on top of it.
+-- What moves in the wheel: three blades that shut it when there is nothing to
+-- do, a portal that opens over its icon while you cast, water that floods the
+-- icon while you make it, sparks from the ring, a coin, the seconds left.
+-- The icon is the game's own and nothing touches it until you press.
 -- Only pictures: nothing here casts, sells or decides anything.
 
 local Gate = {}
@@ -25,31 +26,31 @@ local OPEN, SLIT, SHUT = 0, 0.9, 1
 local MOVE = 0.65            -- seconds for the blades, all the way
 local TURN = 230             -- degrees the bronze turns with them
 
-local BLUE = { 0.35, 0.65, 1 }
 local GLOW = { 0.3, 0.8, 1 }
 local LOGO = { 0.85, 0.22, 0.12 }
 local BRONZE = { 0.72, 0.52, 0.32 }
 local RED = { 1, 0.25, 0.15 }
-local AMBER = { 1, 0.62, 0.2 }
 local PURPLE = { 0.7, 0.5, 1 }
+local DRINK_SECONDS, FOOD_SECONDS = 30, 30
 local DEEP = { 0.1, 0.38, 0.95 }
 local BUBBLES, SPARKS, COMETS = 7, 14, 3
 local BREAK, DONE, COIN = 1.9, 0.9, 1.0
 
-local well, tank, top, ring, metal
-local size, unit
+local well, tank, top, front, ring, metal
+local size, unit, iconWide
 local back, cover, light, light2, core, icon
 local waves, bubbles, sparks, comets = {}, {}, {}, {}
-local arms, arms2, blades, emblem, flash, shock, heat, words, drop, coin
+local shade, halo, edge, lit, oval, blades, emblem, flash, shock, words, drop, coin
+local tag, tagText, tagLast
 
 local now = 0
 local mode, tint = "open", C.accent
 local from, to, movedAt = OPEN, OPEN, nil
 local angle, spin = 0, 0
 local work                   -- { kind, tint, start, length } while something is made
-local water, waterAt, waterCost, lastWater, lastSeen
+local water, waterAt, waterCost, waterLeft, lastWater, lastSeen
 local coinAt, doneAt, doneTint, brokeAt
-local level, armsAlpha = 0, 0
+local level = 0
 local iconAlpha, iconX
 
 local sin, cos, floor, max, min, exp = math.sin, math.cos, math.floor, math.max, math.min, math.exp
@@ -117,13 +118,24 @@ local function buildWater()
 end
 
 local function buildTop()
-  arms = art(top, M .. "whirl", "ARTWORK", 1, size * BLADES, nil, true)
-  arms2 = art(top, M .. "swirl", "ARTWORK", 2, size * BLADES, nil, true)
-  heat = art(top, M .. "heat", "ARTWORK", 3, size * WELL, unit * 0.55, true)
-  UI.Tint(heat, AMBER)
-  round(heat)
+  -- The portal: the icon goes dark, and an oval of light opens with the city in it.
+  shade = art(top, UI.ROUND, "BACKGROUND", 0, size * WELL)
+  halo = art(top, UI.GLOW, "BACKGROUND", 1, 1, nil, true)
+  edge = art(top, UI.ROUND, "BACKGROUND", 2, 1)
+  lit = UI.CircleIcon(top, iconWide, "BACKGROUND")
+  lit:SetDrawLayer("BACKGROUND", 3)
+  lit:SetPoint("CENTER")
+  round(halo)
+  round(edge)
+  if top.CreateMaskTexture and lit.AddMaskTexture then
+    oval = top:CreateMaskTexture()
+    oval:SetTexture(UI.ROUND, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    oval:SetPoint("CENTER")
+    oval:SetSize(1, 1)
+    lit:AddMaskTexture(oval)
+  end
   for i = 1, SPARKS do
-    sparks[i] = art(top, M .. "spark", "ARTWORK", 4, unit * 0.05)
+    sparks[i] = art(front, M .. "spark", "ARTWORK", 4, unit * 0.05)
   end
   words = art(top, M .. "nomana", "ARTWORK", 5, unit * 1.12, unit * 0.28)
   drop = art(top, M .. "drop", "ARTWORK", 6, unit * 0.13, unit * 0.26)
@@ -132,13 +144,28 @@ local function buildTop()
   flash = art(top, UI.ROUND, "OVERLAY", 3, size * WELL, nil, true)
   shock = art(top, M .. "shock", "OVERLAY", 4, size, nil, true)
   coin = art(top, M .. "penny", "OVERLAY", 5, unit * 0.7)
-  for _, texture in ipairs({ arms, arms2, heat, words, drop, blades, emblem, flash, shock, coin }) do texture:Hide() end
+  for _, texture in ipairs({ shade, halo, edge, lit, words, drop, blades, emblem, flash, shock, coin }) do texture:Hide() end
   for _, spark in ipairs(sparks) do spark:Hide() end
+end
+
+-- The seconds left, on a riveted plate that sits on the foot of the ring: clear
+-- of the icon above it and of the mana bar below.
+local function buildTag(button)
+  tag = CreateFrame("Frame", nil, button)
+  tag:SetSize(ns.small and 32 or 41, ns.small and 16 or 20.5)
+  tag:SetPoint("CENTER", ring, "CENTER", 0, -size * 0.422)
+  tag:SetFrameLevel(ring:GetFrameLevel() + 3)
+  local plate = tag:CreateTexture(nil, "BACKGROUND")
+  plate:SetTexture(M .. "timer")
+  plate:SetAllPoints()
+  tagText = UI.Title(tag, ns.small and 10 or 12, C.text, "CENTER")
+  tagText:SetPoint("CENTER", 0, 0)
+  tag:Hide()
 end
 
 -- The wheel's own parts, made once. The icon it gives back is the spell's.
 function Gate.Build(button, wheel, wheelSize, iconSize, bronze)
-  ring, metal, size, unit = wheel, bronze, wheelSize, wheelSize * 0.5485
+  ring, metal, size, unit, iconWide = wheel, bronze, wheelSize, wheelSize * 0.5485, iconSize
   well = CreateFrame("Frame", nil, button)
   well:SetSize(size * WELL, size * WELL)
   well:SetPoint("CENTER", ring, "CENTER")
@@ -166,14 +193,19 @@ function Gate.Build(button, wheel, wheelSize, iconSize, bronze)
   top = CreateFrame("Frame", nil, well)
   top:SetAllPoints(well)
   top:SetFrameLevel(well:GetFrameLevel() + 2)
-  buildTop()
   ring:SetFrameLevel(well:GetFrameLevel() + 4)
+  -- Over the ring and its bar: the sparks that fly off it.
+  front = CreateFrame("Frame", nil, well)
+  front:SetAllPoints(well)
+  front:SetFrameLevel(ring:GetFrameLevel() + 2)
+  buildTop()
   for i = 1, COMETS do
     comets[i] = ring:CreateTexture(nil, "ARTWORK", nil, 1)
     comets[i]:SetTexture(M .. "comet")
     comets[i]:SetAllPoints()
     comets[i]:Hide()
   end
+  buildTag(button)
   well:SetScript("OnUpdate", Gate.Tick)
   return icon
 end
@@ -214,10 +246,11 @@ function Gate.Work(kind, color, start, length)
   end
   if work and work.kind == kind and work.start == start then return end
   work = { kind = kind, tint = color, start = start or GetTime(), length = length or 3 }
+  if kind == "portal" then lit:SetTexture(icon:GetTexture()) end
 end
 
 -- "mana": as high as your mana is towards that cost. "drink": it runs out.
-function Gate.Water(kind, cost)
+function Gate.Water(kind, cost, left)
   if not well then return end
   -- The wheel is painted anew all the time: the same water goes on where it was.
   if not kind then
@@ -225,11 +258,18 @@ function Gate.Water(kind, cost)
   elseif kind ~= water and not (kind == lastWater and GetTime() - lastSeen < 0.2) then
     waterAt = GetTime()
   end
-  water, waterCost = kind, cost
+  water, waterCost, waterLeft = kind, cost, left and GetTime() + left or nil
 end
 
-function Gate.Eating(on)
+function Gate.Eating(on, left)
+  if on and not Gate.eating then Gate.ateAt = GetTime() end
   Gate.eating = on == true
+  Gate.foodLeft = on and left and GetTime() + left or nil
+end
+
+-- A portal behind you: how long it still stands.
+function Gate.Standing(left)
+  Gate.standing = left and GetTime() + left or false
 end
 
 function Gate.Coin()
@@ -272,24 +312,33 @@ local function drawLight(close)
   light2:SetRotation(now * 1.2)
 end
 
-local function drawArms(kind, color, share)
-  local wanted = (kind == "portal" or kind == "evoke") and 1 or 0
-  armsAlpha = wanted > armsAlpha and min(wanted, share * 8) or wanted
-  -- The colour first: on a texture it sets the alpha too.
-  UI.Tint(arms, color)
-  UI.Tint(arms2, UI.Lighten(color, 0.35))
-  show(arms, armsAlpha * 0.95)
-  show(arms2, armsAlpha * 0.6)
-  if armsAlpha <= 0 then return end
-  local way = kind == "evoke" and -1 or 1
-  arms:SetRotation(way * now * 2.1)
-  arms2:SetRotation(way * now * 1.8)
+local function drawPortal(share)
+  if not (work and work.kind == "portal") then
+    for _, texture in ipairs({ shade, halo, edge, lit }) do show(texture, 0) end
+    return
+  end
+  local wide = iconWide * (0.02 + 0.98 * ease(share) ^ 1.15)
+  local high = iconWide * (0.16 + 0.84 * min(1, share * 3.2))
+  local beat = 1 + 0.12 * sin(now * 11)
+  UI.Tint(shade, { 0.02, 0.035, 0.035 })
+  show(shade, min(1, share * 14) * 0.8)
+  UI.Tint(halo, work.tint)
+  halo:SetSize(wide * 1.25 + unit * 0.55 * beat, high * 1.25 + unit * 0.35 * beat)
+  show(halo, 1)
+  local rim = unit * 0.085 * beat
+  UI.Tint(edge, UI.Lighten(work.tint, 0.75))
+  edge:SetSize(wide + rim, high + rim)
+  show(edge, 1)
+  if oval then oval:SetSize(max(0.5, wide), high) end
+  show(lit, oval and 1 or 0)
 end
 
 local function drawWater(share)
   local wanted
   if work and work.kind == "water" then wanted = share
-  elseif water == "drink" then wanted = max(0, 1 - (GetTime() - waterAt) / 30)
+  elseif water == "drink" then
+    wanted = waterLeft and (waterLeft - GetTime()) / DRINK_SECONDS or 1 - (GetTime() - waterAt) / DRINK_SECONDS
+    wanted = max(0, min(1, wanted))
   end
   local mana = water == "mana" and waterCost ~= nil and not work
   if not wanted and not mana then
@@ -352,29 +401,27 @@ end
 local function spark(i, x, y, alpha, scale, color)
   local texture = sparks[i]
   texture:SetPoint("CENTER", x * unit, y * unit)
-  texture:SetSize(unit * 0.05 * scale, unit * 0.05 * scale)
+  texture:SetSize(unit * 0.07 * scale, unit * 0.07 * scale)
   UI.Tint(texture, color)
   show(texture, alpha)
 end
 
+-- Food: the sparks fly off the ring where the bar is just now.
 local function drawSparks(share, broke)
-  local food = work and work.kind == "food"
-  if food then
-    heat:SetPoint("CENTER", 0, (-0.7 + 1.4 * share) * unit)
-    show(heat, 0.8)
-  else
-    show(heat, 0)
-  end
+  local food = work and work.kind == "food" and share < 1
+  local at = TAU * share - math.pi / 2
+  local rim = size * 0.39 / unit
   for i = 1, SPARKS do
     if broke and broke < 0.6 then
       local way = 0.5 + 0.6 * broke
       spark(i, way * cos(i * 0.449), way * sin(i * 0.449) - 0.5 * broke * broke, 1 - broke * 1.7, 1.3, { 1, 0.55, 0.3 })
+    elseif food and i == 1 then
+      spark(i, rim * cos(at), -rim * sin(at), 1, 3.2 + 0.5 * sin(now * 23), { 1, 0.86, 0.5 })
     elseif food then
-      local way = (now * 0.55 + i * 0.137) % 1
-      spark(i, sin(i * 2.4) * 0.5 + 0.05 * sin(now * 5 + i), -0.6 + 1.2 * way, sin(math.pi * way), 0.7 + 0.35 * (i % 3), { 1, 0.9, 0.55 })
-    elseif Gate.eating and mode == "open" then
-      local way = (now * 1.2 + i * 0.37) % 1
-      spark(i, (0.1 + 0.52 * way) * cos(i * 2.4), (0.1 + 0.52 * way) * sin(i * 2.4) - 0.14 * way * way, 1 - way * way, 1 + 0.4 * (i % 3), { 1, 0.82, 0.48 })
+      local way = (now * 1.7 + i * 0.194) % 1
+      local turn = at - way * 0.55 + sin(i * 7.1) * 0.22
+      local far = rim * (1.1 + 0.34 * way * (0.5 + 0.5 * math.abs(sin(i * 3.3))))
+      spark(i, far * cos(turn), -far * sin(turn) - 0.2 * way * way, (1 - way) ^ 1.2, 1.7 - way, { 1, 0.7, 0.25 })
     else
       show(sparks[i], 0)
     end
@@ -385,8 +432,10 @@ end
 -- do, three red ones on a closed shop.
 local function drawComets(close)
   local many, color, speed, alpha = 0, BRONZE, 1.3, 0.75
-  if work and work.kind == "evoke" or Gate.eating and mode == "open" or water == "drink" then
-    many, color, speed, alpha = 2, work and PURPLE or water == "drink" and BLUE or C.good, 2.6, 0.9
+  if work and work.kind == "evoke" then
+    many, color, speed, alpha = 3, PURPLE, 4.2, 1
+  elseif Gate.eating and mode == "open" then
+    many, color, speed, alpha = 3, C.good, 3, 1
   elseif close > 0.5 and mode == "shut" then
     many, color, speed = 3, LOGO, 1.2
   elseif close > 0.5 and not Gate.standing then
@@ -445,14 +494,35 @@ local function drawIcon(broke)
     iconAlpha = nil
   end
   Gate.wasBroke = broke ~= nil
-  local alpha = armsAlpha > 0 and 0.72 or water == "mana" and 0.6 or Gate.faded and 0.45 or 1
+  local alpha = water == "mana" and 0.6 or Gate.faded and 0.45 or 1
   if alpha ~= iconAlpha then
     iconAlpha = alpha
     icon:SetAlpha(alpha)
   end
 end
 
+-- Tenths for a cast, whole seconds for whatever takes longer.
+local function drawTag(close)
+  local ends = work and work.start + work.length
+    or water == "drink" and (waterLeft or waterAt + DRINK_SECONDS)
+    or Gate.eating and mode == "open" and (Gate.foodLeft or Gate.ateAt + FOOD_SECONDS)
+    or close > 0.5 and Gate.standing or nil
+  local left = ends and ends - GetTime() or 0
+  if left <= 0.05 then
+    if tag:IsShown() then tag:Hide() end
+    tagLast = nil
+    return
+  end
+  local text = left < 10 and work and string.format("%.1f", left) or tostring(math.ceil(left))
+  if text ~= tagLast then
+    tagLast = text
+    tagText:SetText(text)
+  end
+  if not tag:IsShown() then tag:Show() end
+end
+
 function Gate.Tick(_, elapsed)
+  drawTag(Gate.At())
   if not moving() then return end
   now = now + min(0.1, elapsed)
   local close = Gate.At()
@@ -463,7 +533,7 @@ function Gate.Tick(_, elapsed)
   local kind = work and work.kind
   drawBlades(close)
   drawLight(close)
-  drawArms(kind, kind == "evoke" and PURPLE or work and work.tint or tint, share)
+  drawPortal(share)
   drawWater(share)
   drawSparks(share, broke)
   drawComets(close)
@@ -482,14 +552,13 @@ end
 -- Without motion: the blades stand where they belong, and nothing else.
 function Gate.Still()
   movedAt, work, coinAt, doneAt, brokeAt = nil, nil, nil, nil, nil
-  armsAlpha = 0
   drawBlades(to)
   local shut = to > 0.5 and 1 or 0
   show(cover, shut)
   show(light, shut * 0.95)
   show(light2, 0)
   show(core, shut)
-  for _, texture in ipairs({ arms, arms2, heat, words, drop, flash, shock, coin }) do show(texture, 0) end
+  for _, texture in ipairs({ shade, halo, edge, lit, words, drop, flash, shock, coin }) do show(texture, 0) end
   for _, list in ipairs({ sparks, comets, bubbles }) do
     for _, texture in ipairs(list) do show(texture, 0) end
   end

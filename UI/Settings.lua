@@ -265,6 +265,15 @@ Settings.WINDOW = {
       ns.Changed()
     end,
   },
+  {
+    key = "teleports", text = L["My teleports by the wheel"],
+    hint = L["Small round buttons for the cities you can teleport to yourself."],
+    set = function(on)
+      profile().teleports = on
+      ns.Teleports.Refresh()
+      ns.Changed()
+    end,
+  },
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
   {

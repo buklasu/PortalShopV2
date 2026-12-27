@@ -123,6 +123,7 @@ UI\Classic.lua
 UI\Secure.lua
 UI\Gate.lua
 UI\CastButton.lua
+UI\Teleports.lua
 UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua

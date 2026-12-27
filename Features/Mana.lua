@@ -49,12 +49,28 @@ function Mana.Cost(spell)
   return nil
 end
 
+-- How long a food or drink on you still lasts, nil when the game keeps it.
+local function lasts(aura)
+  local ends = type(aura) == "table" and aura.expirationTime
+  if not ends or ns.IsSecret(ends) or type(ends) ~= "number" or ends <= 0 then return nil end
+  return math.max(0, ends - GetTime())
+end
+
+local drinkLeft
+function Mana.DrinkLeft()
+  return drinkLeft
+end
+
 function Mana.Drinking()
+  drinkLeft = nil
   local read = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
   if read then
     for _, spell in ipairs(DRINKS) do
       local ok, aura = pcall(read, spell)
-      if ok and not ns.IsSecret(aura) and aura then return true end
+      if ok and not ns.IsSecret(aura) and aura then
+        drinkLeft = lasts(aura)
+        return true
+      end
     end
     return false
   end
@@ -67,7 +83,8 @@ function Mana.Eating()
   local name = read and ns.SpellName(433)
   if not name then return false end
   local ok, aura = pcall(read, "player", name, "HELPFUL")
-  return ok and not ns.IsSecret(aura) and aura ~= nil
+  if not ok or ns.IsSecret(aura) or aura == nil then return false end
+  return true, lasts(aura)
 end
 
 function Mana.Evoking()

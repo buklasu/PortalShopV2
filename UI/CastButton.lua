@@ -17,7 +17,7 @@ local GLOW_SIZE = 136
 local GLOW_ALPHA = 0.35
 local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
   "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_SUCCEEDED" }
-local ICON_SIZE = 64
+local ICON_SIZE = 60
 local TEXT_GAP = 14
 local KEY_ROOM = 50
 local NO_KEY_ROOM = 8
@@ -44,6 +44,7 @@ for f = 1, 12 do PLAIN_KEYS[#PLAIN_KEYS + 1] = "F" .. f end
 local owner, button, markButton, ring
 local keyOurs
 local ringTint, castSpell, casting, castKind, lastCast
+local byHand = false
 local paidSeen = setmetatable({}, { __mode = "k" })
 local restKind
 local appliedCast, armedMark, castMarks, castPickup
@@ -282,7 +283,7 @@ end
 -- A gamepad button is shared: with the wheel dark it does what you have on it.
 local function keyIsOurs()
   if not (ns.Session:IsOpen() or ns.Demo:Active()) then return false end
-  return ringTint ~= nil or not string.find(ns.db.profile.castKey, "PAD", 1, true)
+  return ringTint ~= nil and not byHand or not string.find(ns.db.profile.castKey, "PAD", 1, true)
     or string.find(ns.db.profile.castKey, "NUMPAD", 1, true) ~= nil
 end
 
@@ -350,7 +351,10 @@ end
 
 -- The way the cast ended, only for the picture: a flash, or a red jolt.
 local function onCastEvent(_, event, unit)
-  if ns.IsSecret(unit) or unit ~= "player" or not castSpell then return end
+  if ns.IsSecret(unit) or unit ~= "player" then return end
+  -- A portal, a teleport or water you make yourself, from your own bars.
+  if event == "UNIT_SPELLCAST_START" then CastButton:Refresh() end
+  if not castSpell then return end
   -- The game says stop before or after this, so the cast is remembered a moment.
   local ours = lastCast and GetTime() <= lastCast + 0.5
   if ours and event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -361,6 +365,7 @@ local function onCastEvent(_, event, unit)
     ns.Gate.Broke()
   end
   if event ~= "UNIT_SPELLCAST_SUCCEEDED" then showCast() end
+  if byHand and not casting then CastButton:Refresh() end
 end
 
 local function spin(texture)
@@ -414,7 +419,7 @@ end
 function CastButton:Build(parent, width, height)
   owner = parent
   if ns.small then
-    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 43, 8, 46
+    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 42, 8, 46
   end
   button = CreateFrame("Button", CAST_NAME, parent, "SecureActionButtonTemplate")
   button:SetSize(width, height)
@@ -433,7 +438,7 @@ function CastButton:Build(parent, width, height)
   button.sub:SetPoint("TOPLEFT", button.title, "BOTTOMLEFT", 0, -4)
   local key = CreateFrame("Frame", nil, button)
   key:SetSize(30, 26)
-  key:SetPoint("RIGHT", -6, 0)
+  key:SetPoint("RIGHT", -6, ns.small and 9 or 0)
   button.key = key:CreateTexture(nil, "BACKGROUND")
   button.key:SetAllPoints()
   button.keyText = UI.Title(key, 14, C.text, "CENTER")
@@ -498,8 +503,8 @@ end
 local function look(icon, title, sub, tint, kind, gate)
   local faded = tint == nil
   castSpell, casting, castKind = nil, nil, nil
-  UI.CutOut(button.icon, nil)
-  ns.Gate.faded, ns.Gate.standing = faded, false
+  ns.Gate.faded = faded
+  ns.Gate.Standing(nil)
   ns.Gate.Work(nil)
   ns.Gate.Water(nil)
   ns.Gate.Show(gate or "open", tint)
@@ -591,7 +596,6 @@ local function showConjure(need, forTrade)
   end
   local tint = need.entry.kind == "water" and C.accent or C.gold
   look(ns.Stock.Icon(need.entry), ns.small and ns.Stock.Short(need.entry) or ns.Stock.Name(need.entry), sub, tint, L["Conjure"])
-  UI.CutOut(button.icon, need.entry.item)
   castSpell, castKind = ns.SpellName(need.entry.spell), need.entry.kind == "food" and "food" or "water"
   if castSpell then showCast() end
 end
@@ -627,7 +631,7 @@ local function showMana(step, entry)
   elseif step == "drinking" then
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Drinking"],
       L["Move when you have enough"], WATER_TINT, kind)
-    ns.Gate.Water("drink")
+    ns.Gate.Water("drink", nil, ns.Mana.DrinkLeft())
   elseif step == "conjure" then
     look(ns.Stock.Icon(entry), ns.Stock.Name(entry), L["Out of mana: make water to drink"], WATER_TINT, kind)
     castSpell, castKind = ns.SpellName(entry.spell), "water"
@@ -654,22 +658,49 @@ local function showMark()
     L["Mark"])
 end
 
--- Their black square cut away, for water and food in every state above.
-local function showStep(step, entry)
-  showMana(step, entry)
-  if entry and entry.item then UI.CutOut(button.icon, entry.item) end
+-- What you cast yourself, not from this key: the wheel shows that too.
+local function handCast(due)
+  if ns.Demo:Active() or not UnitCastingInfo then return nil end
+  local name = UnitCastingInfo("player")
+  if ns.IsSecret(name) or type(name) ~= "string" or name == due then return nil end
+  for _, portal in ipairs(ns.PORTALS) do
+    if name == ns.SpellName(portal.spell) then return { name = name, portal = portal, spell = portal.spell } end
+    if name == ns.SpellName(portal.teleport) then
+      return { name = name, portal = portal, spell = portal.teleport, own = true }
+    end
+  end
+  for _, kind in ipairs({ "water", "food" }) do
+    local entry = ns.Conjured.Best(kind, ns.UnitLevel("player"), function(one) return ns.SpellKnown(one.spell) end)
+    if entry and name == ns.SpellName(entry.spell) then return { name = name, entry = entry } end
+  end
+  return nil
+end
+
+local function showHand(hand)
+  if hand.portal then
+    look(ns.SpellIcon(hand.spell), hand.portal.name, hand.own and L["For yourself"] or L["You open it yourself"],
+      UI.TINTS[hand.portal.key] or C.accent, L["Casting"])
+    castKind = "portal"
+  else
+    local food = hand.entry.kind == "food"
+    look(ns.Stock.Icon(hand.entry), ns.small and ns.Stock.Short(hand.entry) or ns.Stock.Name(hand.entry),
+      L["You make it yourself"], food and C.gold or WATER_TINT, L["Casting"])
+    castKind = food and "food" or "water"
+  end
+  castSpell = hand.name
+  showCast()
 end
 
 local function showIdle()
   local first = ns.Portals:First()
-  if ns.Mana.Eating() then
+  local eating, foodLeft = ns.Mana.Eating()
+  if eating then
     local dish = ns.Conjured.Best("food", ns.UnitLevel("player")) or { spell = 0 }
     look(ns.Stock.Icon(dish), L["Eating"],
       L["Move when you have enough"], nil, L["Food"])
-    UI.CutOut(button.icon, dish.item)
     button.icon:SetDesaturated(false)
     ns.Gate.faded = false
-    ns.Gate.Eating(true)
+    ns.Gate.Eating(true, foodLeft)
     return
   end
   local title, sub, standing = idleLine()
@@ -679,7 +710,7 @@ local function showIdle()
   local left = standing and ns.Portals:Left(standing.key)
   if left and ring.swipe then
     local color = UI.TINTS[standing.key] or C.accent
-    ns.Gate.standing = true
+    ns.Gate.Standing(left)
     ring.swipe:SetReverse(false)
     ring.swipe:SetSwipeColor(color[1], color[2], color[3], 0.8)
     ring.swipe:SetCooldown(GetTime() - (PORTAL_STANDS - left), PORTAL_STANDS)
@@ -694,7 +725,12 @@ function CastButton:Refresh()
   button.keyFrame:SetWidth(math.max(30, math.ceil(button.keyText:GetStringWidth() or 0) + 12))
   local room = button.textRoom - (key ~= "" and KEY_ROOM - 30 + button.keyFrame:GetWidth() or NO_KEY_ROOM)
   button.title:SetWidth(room)
-  button.sub:SetWidth(room)
+  -- The words move up a little where your teleports stand under them.
+  if not ns.small then
+    button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.Teleports.Width() > 0 and -7 or -16)
+  end
+  -- In the small view your teleports stand at the end of this line.
+  button.sub:SetWidth(ns.small and math.min(room, button.textRoom - ns.Teleports.Width()) or room)
   local portal = Customers:Next()
   local urgent = not portal and conjureNeed(true)
   local away, way, hop
@@ -706,8 +742,13 @@ function CastButton:Refresh()
   if not portal and not away and not step and not need and not ns.Group:NeedsMark() then rescue, rescueTo = ns.Rescue:Step() end
   ns.Gate.Eating(false)
   local mana, entry = manaStep()
-  if mana then
-    showStep(mana, entry)
+  local _, due = castAction()
+  local hand = handCast(type(due) == "number" and ns.SpellName(due) or due)
+  byHand = hand ~= nil
+  if hand then
+    showHand(hand)
+  elseif mana then
+    showMana(mana, entry)
   elseif urgent then
     showConjure(urgent, true)
   elseif portal then
