@@ -129,15 +129,10 @@ local function tint(one)
   return one.trading and TRADING or LOOK[one.state][1]
 end
 
--- What they do and where their deal stands, in a word or two, and its color.
-local function word(one, customer)
-  local move, color = LOOK[one.state][2] or one.place or L["another zone"], LOOK[one.state][1]
-  if one.trading then return L["trading"], TRADING end
-  if not customer then return move, color end
-  if customer.status == "ported" then return L["done"], C.good end
-  if customer.status ~= "paid" then return move, color end
-  if one.state == "here" or one.state == "waiting" then return L["paid, waiting"], C.good end
-  return L["paid"], C.good
+-- What they do, in a word, and its color. Where their deal stands is said on
+-- the right of the row already.
+local function word(one)
+  return LOOK[one.state][2] or one.place or L["another zone"], tint(one)
 end
 
 local function texture(parent, file, size, layer, sub, add)
@@ -280,11 +275,11 @@ function Radar.Row(row)
   end
   UI.Color(part.text, color)
   part:Show()
-  local said, tone = word(one, row.customer)
+  local said, tone = word(one)
   if part.word then
     part.word:SetText(UI.Upper(said))
     UI.Color(part.word, tone)
-  elseif row.plainSub or one.trading then
+  elseif row.plainSub then
     row.sub:SetText(UI.Upper(said))
     UI.Color(row.sub, tone)
   end

@@ -325,7 +325,7 @@ local STATUS = {
     if customer.looking then return L["Left, still looking"], C.dim end
     return L["Left without paying"], C.bad
   end,
-  ported = function() return L["Portal open"], C.accent end,
+  ported = function() return L["Done"], C.good end,
   paid = function(customer)
     if ns.TipsOnly() then
       if not customer.dest then return L["Needs a city"], C.gold end
