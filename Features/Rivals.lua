@@ -69,10 +69,23 @@ local function forget(key, why)
   ns.Changed()
 end
 
+-- You are writing with them by hand: only a clear order is the shop's business.
+-- A word about bots, or about a portal addon, is talk.
+local function chatting(msg, customer)
+  if customer or ns.Supplies:Find(msg.key) or not ns.Talk.ByHand(msg.key) then return false end
+  if string.find(string.lower(msg.text), "add%-?%s?on") or Rivals.IsComplaint(msg.text) then return true end
+  local parsed = ns.Parser.Parse(msg.text)
+  return not (parsed.dest or parsed.supply or parsed.invite or parsed.buyStrong)
+end
+
 -- True when the line is dealt with and nobody else should answer it.
 function Rivals:Heard(msg, where)
   local customer = ns.Customers:Find(msg.key)
   if customer and ns.Customers:HasPaid(customer) then return false end
+  if chatting(msg, customer) then
+    ns.Log.Add(where, msg.sender, msg.text, L["you are talking with them yourself"])
+    return true
+  end
   if Rivals.IsComplaint(msg.text) then
     if not Rivals.Muted(msg.key) then
       ns.Messages:Reply({ name = msg.sender, key = msg.key, paid = 0 }, "addonSorry", MUTE_TIME)

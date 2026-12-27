@@ -347,9 +347,19 @@ local function ofEach(msg)
   return copy
 end
 
+-- "im in org now": they made it, whatever was said a moment ago.
+local function isHere(text)
+  text = string.lower(text or "")
+  return string.find(text, "%f[%a]org") ~= nil or string.find(text, "%f[%a]here%f[%A]") ~= nil or string.find(text, "%f[%a]og%f[%A]") ~= nil
+end
+
 function Chat:OnWhisper(msg)
   if ns.Session:IsOpen() and ns.Help.After(msg) then return end
   msg = ofEach(msg)
+  if ns.Group.Far(msg.key) and not Customers:Find(msg.key) and not isHere(msg.text) then
+    log("whisper", msg.sender, msg.text, L["in another city, told a moment ago"])
+    return
+  end
   if ns.Counter:Listen(msg) then return end
   if not msg.guild and ns.Rivals:Heard(msg, "whisper") then return end
   if ns.Help:Answer(msg) then return end

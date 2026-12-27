@@ -317,6 +317,12 @@ function Talk.Active(key)
   return not talk.chatAt or talk.panelAt >= talk.chatAt
 end
 
+-- You two are talking right now, written by your own hand.
+function Talk.ByHand(key, seconds)
+  local talk = Talk.Get(key)
+  return talk ~= nil and talk.panelAt ~= nil and time() - talk.panelAt < (seconds or 600)
+end
+
 local function incoming(text, sender, via)
   text, sender = ns.Text(text), ns.Text(sender)
   if not text or not sender then return end

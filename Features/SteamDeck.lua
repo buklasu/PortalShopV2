@@ -275,7 +275,7 @@ local held = {}
 local function theirs(frame)
   local name = frame:GetName()
   if not name then return true end
-  if string.find(name, "^ConsolePort") or string.find(name, "^PortalShopV2SteamDeck") then return false end
+  if string.find(name, "^PortalShopV2SteamDeck") then return false end
   return not (issecurevariable and issecurevariable(name))
 end
 
@@ -309,6 +309,14 @@ local function holdOne(frame, screen, sure)
       if share > 0 then held[#held + 1] = { frame, point, at, x, y, x - ASIDE * share * ratio } end
     end
   end
+end
+
+-- ConsolePort's bars write every place they are given into their settings: these
+-- are moved behind their back, and put back the same way.
+local function place(frame, ...)
+  local name = frame:GetName()
+  if name and string.find(name, "^ConsolePort") then return UIParent.SetPoint(frame, ...) end
+  return frame:SetPoint(...)
 end
 
 -- For the log: what jumped all the same.
@@ -365,7 +373,7 @@ local function holdOthers()
   end
   local done = 0
   for _, one in ipairs(held) do
-    one.done = pcall(one[1].SetPoint, one[1], one[2], UIParent, one[3], one[6], one[5])
+    one.done = pcall(place, one[1], one[2], UIParent, one[3], one[6], one[5])
     if one.done then done = done + 1 end
   end
   log("still", done .. " of " .. #held, "unread " .. failed)
@@ -379,7 +387,7 @@ local function letOthersGo()
           local point, to, _, x = one[1]:GetPoint(i)
           -- Moved by its own addon since: that place is the right one.
           if point == one[2] and to == UIParent and math.abs(x - one[6]) < 0.5 then
-            one[1]:SetPoint(point, UIParent, one[3], one[4], one[5])
+            place(one[1], point, UIParent, one[3], one[4], one[5])
             return
           end
         end

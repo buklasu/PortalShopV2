@@ -1575,3 +1575,5 @@ L["Look"] = true
 L["How PortalShop looks and what it shows."] = true
 L["Playing with the pad: trades, the small view and the window."] = true
 L["Which chat is skipped, your conversations and their logs."] = true
+L["in another city, told a moment ago"] = true
+L["you are talking with them yourself"] = true

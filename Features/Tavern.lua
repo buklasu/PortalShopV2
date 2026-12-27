@@ -1004,6 +1004,7 @@ function Tavern:Roster()
       person.price = person.price or self:Offer()
       person.grouped = nil
       addLine(person, "event", "joined the group")
+      person.joinedAt = GetTime()
       setStatus(person, "group")
     elseif not units[key] and status == "group" then
       addLine(person, "event", "left the group")

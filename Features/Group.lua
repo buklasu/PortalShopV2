@@ -420,6 +420,14 @@ local function pickUp(customer, told, placed)
   return true
 end
 
+-- Told they are in another city: a moment later the same request is no news.
+local FAR_FOR = 90
+local farAt = {}
+
+function Group.Far(key)
+  return farAt[key] ~= nil and GetTime() - farAt[key] < FAR_FOR
+end
+
 local function wrongCity(customer)
   if customer.zoneChecked or not customer.unit or customer.paid > 0 or ns.Pickup:OnTrip() then return false end
   local mine = ns.CityOf("player")
@@ -444,6 +452,7 @@ local function wrongCity(customer)
   if not placed then customer.origin = ns.CityKey(name) end
   if pickUp(customer, told, placed) then return false end
   reply(customer, "wrongCity", 60)
+  farAt[customer.key] = GetTime()
   if ns.db.profile.autoKick then queueKick(customer) end
   if ns.db.global.blocked[customer.key] then
     Customers:Drop(customer)
@@ -451,6 +460,24 @@ local function wrongCity(customer)
   end
   ns.Notify(string.format(L["%s is in %s, not in your city."], customer.name, customer.zone), "warn", NOTICE_SECONDS)
   Customers:Drop(customer, L["in another zone, removed"])
+  return true
+end
+
+-- Paid, and the portal to their city already stands: it is theirs too. No new
+-- one is asked of you, and they are counted when they go.
+local function useOpen(customer)
+  if customer.status ~= "paid" or not customer.unit or not customer.dest or customer.pickup then return false end
+  if not ns.Portals:IsOpen(customer.dest) or not Customers:HasPaid(customer) then return false end
+  Customers:SetStatus(customer, "ported")
+  reply(customer, ns.Help.Others(customer) and "openTwo" or "open", 60)
+  return true
+end
+
+-- Paid and gone from the group while the portal to their city stood: they took it.
+local function tookOpen(customer)
+  if customer.status ~= "paid" or not customer.dest or customer.pickup or customer.demo then return false end
+  if not ns.Portals:IsOpen(customer.dest) or not Customers:HasPaid(customer) then return false end
+  complete(customer, false)
   return true
 end
 
@@ -465,10 +492,11 @@ local function settle(customer, present)
     if waiting or (status == "joined" and paid) then
       Customers:SetStatus(customer, paid and "paid" or "joined")
       if waiting and not paid then ns.Counter.CameIn(customer) end
+      useOpen(customer)
     end
   elseif status == "ported" then
     complete(customer, false)
-  elseif (status == "joined" or status == "paid") and wentAnyway(customer) then
+  elseif (status == "joined" or status == "paid") and (tookOpen(customer) or wentAnyway(customer)) then
     return
   elseif status == "joined" or status == "paid" then
     local unpaid = customer.paid <= 0 and not ns.TipsOnly()
@@ -507,7 +535,7 @@ local function age(customer, now)
   if status == "busy" then
     -- Paid already: that one keeps getting your invite.
     Group:Invite(customer)
-  elseif status == "paid" and customer.unit and wentAnyway(customer) then
+  elseif status == "paid" and customer.unit and (useOpen(customer) or wentAnyway(customer)) then
     return true
   elseif ns.Flow.Expires(status) and since > ns.Flow.Expires(status) then
     Customers:Drop(customer, L["no answer, dropped"])

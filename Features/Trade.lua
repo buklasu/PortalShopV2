@@ -470,6 +470,8 @@ end
 
 -- A trade is open, or was a moment ago.
 local openedAt = -100
+local closedAt
+
 function Trade:Lately(seconds)
   if TradeFrame and TradeFrame:IsShown() then return true end
   return GetTime() - openedAt < seconds
@@ -477,6 +479,11 @@ end
 
 function Trade:SawClose()
   openedAt = GetTime()
+  closedAt = GetTime()
+end
+
+function Trade:ClosedLately(seconds)
+  return closedAt ~= nil and GetTime() - closedAt < seconds
 end
 
 function Trade:Line()

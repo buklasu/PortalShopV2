@@ -960,7 +960,14 @@ function TalkPanel.DropDraft()
   TalkPanel:Refresh()
 end
 
+-- A trade is three quick presses of A. One more lands on whatever the pad's
+-- cursor goes to next, so for a moment after it these buttons do nothing.
+local AFTER_TRADE = 1.5
+
 local function quickAction(action)
+  local late = ns.db.profile.steamDeck and ns.Trade:ClosedLately(AFTER_TRADE)
+  if ns.Trace then pcall(ns.Trace.Add, "QUICK", action, showing and showing.name or "-", late and "ignored, a trade just closed" or "done") end
+  if late then return end
   -- These work on whoever is on show, also someone from the history.
   local who = showing
   if action == "ask" or action == "back" then

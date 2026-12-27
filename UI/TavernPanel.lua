@@ -242,6 +242,11 @@ local function groupHint(who)
   if Tavern.Casting() then return "Using the scroll. Stand still and click OK when the game asks.", "accent" end
   if Tavern:Scrolls() < 1 then return "In your group, but you have no Scroll of Liminal Passage in your bags.", "warn" end
   if not ns.IsResting() then return "In your group. Rest first yourself: go into an inn or a city.", "warn" end
+  -- From far away the game sees them in your group only after a while.
+  local wait = who.joinedAt and 40 - (GetTime() - who.joinedAt) or 0
+  if wait > 0 then
+    return string.format("Joined. The game needs up to 40 seconds before the scroll works: %d. You can try earlier.", math.ceil(wait)), "accent"
+  end
   local yards, zone = Tavern:FromInn(who)
   local where = ""
   if yards and yards <= 30 then
