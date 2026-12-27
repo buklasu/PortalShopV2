@@ -360,7 +360,7 @@ local function kindIcon(icon, dest, supply)
   local first = ns.Portals:First()
   local portal = dest and (ns.PortalByKey(dest) or first)
   local item = not dest and (supply == "food" and BEST_FOOD or BEST_WATER) or nil
-  icon:SetTexture(portal and ns.SpellIcon(portal.spell) or ns.ItemIcon(item or BEST_WATER))
+  icon:SetTexture(portal and ns.CityIcon(portal) or ns.ItemIcon(item or BEST_WATER))
 end
 
 -- One small picture before the name, two when they want both.
@@ -958,6 +958,7 @@ local function cursorToSend()
     local addon = ConsolePort
     if not ns.db.profile.steamDeck or type(addon) ~= "table" or not addon.SetCursorNode or InCombatLockdown() then return end
     if not panel.send or not panel.send:IsVisible() or ns.Trade:Lately(0) then return end
+    ns.PadCursor.Wake()
     pcall(addon.SetCursorNode, addon, panel.send, nil, true)
   end)
 end

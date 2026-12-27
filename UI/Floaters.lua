@@ -43,7 +43,7 @@ end
 
 local function cityIcon(key)
   local portal = key and ns.Portals:Get(key)
-  return portal and ns.SpellIcon(portal.spell) or nil
+  return portal and ns.CityIcon(portal) or nil
 end
 
 local function build()
@@ -162,7 +162,7 @@ function Floaters:Caught(_, customer, portal, owed)
   self:Show({
     amount = (owed or 0) > 0 and "-" .. money(owed) or L["Unpaid"], color = C.bad,
     label = L["Took the portal, blocked"],
-    name = customer.name, nameColor = classColor(customer.class), icon = portal and ns.SpellIcon(portal.spell),
+    name = customer.name, nameColor = classColor(customer.class), icon = portal and ns.CityIcon(portal),
   })
 end
 

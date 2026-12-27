@@ -201,6 +201,7 @@ local function toTrade(first)
   local addon = port()
   if addon then
     if addon.AddInterfaceCursorFrame then pcall(addon.AddInterfaceCursorFrame, addon, "TradeFrame") end
+    ns.PadCursor.Wake()
     local ok, there = pcall(addon.SetCursorNode, addon, button, nil, true)
     log("to-trade", ok, there)
     if ok and there then

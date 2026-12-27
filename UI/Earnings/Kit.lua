@@ -84,7 +84,7 @@ end
 function Kit.SaleIcon(sale)
   if Stats.IsSupply(sale) then return ns.ItemIcon(sale.item) or UI.UNKNOWN_ICON end
   local portal = ns.PortalByKey(sale.city)
-  return portal and ns.SpellIcon(portal.spell) or UI.UNKNOWN_ICON
+  return portal and ns.CityIcon(portal) or UI.UNKNOWN_ICON
 end
 
 local function axisCoins(copper)

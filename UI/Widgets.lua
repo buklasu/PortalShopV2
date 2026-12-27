@@ -233,8 +233,24 @@ local function resolve(value, widget)
   return value
 end
 
+-- Descriptions on the shop's own windows are off unless you want them; the
+-- options keep theirs.
+local PLAIN = { PortalShopV2Frame = true, PortalShopV2Talk = true, PortalShopV2Tavern = true, PortalShopV2Test = true }
+
+local function quiet(widget)
+  if ns.db.profile.tooltips then return false end
+  local frame = widget
+  while frame do
+    local name = frame.GetName and frame:GetName()
+    if name and PLAIN[name] then return true end
+    frame = frame.GetParent and frame:GetParent()
+  end
+  return false
+end
+
 function UI.Tooltip(widget, title, body, note)
   widget:HookScript("OnEnter", function(self)
+    if quiet(self) then return end
     local heading = resolve(title, self)
     if not heading then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")

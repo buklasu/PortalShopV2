@@ -86,6 +86,11 @@ function ns.SpellIcon(spell)
   return nil
 end
 
+-- The picture of a city: the clean one, from your own teleport there.
+function ns.CityIcon(portal)
+  return portal and (ns.SpellIcon(portal.teleport) or ns.SpellIcon(portal.spell)) or nil
+end
+
 local function cooldownOf(spell)
   if C_Spell and C_Spell.GetSpellCooldown then
     local ok, info = pcall(C_Spell.GetSpellCooldown, spell)

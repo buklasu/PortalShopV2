@@ -164,7 +164,7 @@ local function refreshBrand()
   for i, icon in ipairs(icons) do
     local portal = offered[i]
     icon:SetShown(i <= shown)
-    if portal and i <= shown then icon:SetTexture(ns.SpellIcon(portal.spell) or UI.UNKNOWN_ICON) end
+    if portal and i <= shown then icon:SetTexture(ns.CityIcon(portal) or UI.UNKNOWN_ICON) end
   end
   side.portals:ClearAllPoints()
   side.portals:SetPoint("TOPLEFT", 16 + shown * (ICON_SIZE + ICON_GAP) + (shown > 0 and 2 or 0), -50)

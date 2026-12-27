@@ -1596,3 +1596,7 @@ L["Small round buttons for the cities you can teleport to yourself."] = true
 L["For yourself"] = true
 L["You open it yourself"] = true
 L["You make it yourself"] = true
+L["Descriptions when you point at something"] = true
+L["What a button does, next to the mouse or the pad's cursor. Here in the options they always show."] = true
+L["The pad's cursor goes away by itself"] = true
+L["Four seconds without the D-pad and it leaves the window, so A cannot press anything there by accident. The D-pad brings it back."] = true

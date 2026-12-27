@@ -525,7 +525,7 @@ local function look(icon, title, sub, tint, kind, gate)
 end
 
 local function showPortal(portal)
-  look(ns.SpellIcon(portal.spell), portal.name, paidLine(portal), UI.TINTS[portal.key] or C.accent, L["Next portal"])
+  look(ns.CityIcon(portal), portal.name, paidLine(portal), UI.TINTS[portal.key] or C.accent, L["Next portal"])
   castSpell, castKind = not ns.Demo:Active() and portal.spellName or nil, "portal"
   if castSpell then showCast() end
   -- A coin drops in once for everyone whose gold has just come.
@@ -559,7 +559,7 @@ local function showHome(step, portal)
     look(nil, L["Go back to a city"], L["Ads and invites wait until then"], nil, L["Way home"])
   elseif step == "portal" then
     local open = ns.PortalByKey(ns.Pickup:Home())
-    look(ns.SpellIcon(open.spell), L["Step into your portal"], string.format(L["It takes you home to %s"], name),
+    look(ns.CityIcon(open), L["Step into your portal"], string.format(L["It takes you home to %s"], name),
       UI.TINTS[open.key] or C.accent, L["Way home"])
   elseif step == "teleport" then
     look(ns.SpellIcon(portal.teleport), L["Teleport home"], string.format(L["Back to %s"], name),
@@ -678,7 +678,7 @@ end
 
 local function showHand(hand)
   if hand.portal then
-    look(ns.SpellIcon(hand.spell), hand.portal.name, hand.own and L["For yourself"] or L["You open it yourself"],
+    look(ns.CityIcon(hand.portal), hand.portal.name, hand.own and L["For yourself"] or L["You open it yourself"],
       UI.TINTS[hand.portal.key] or C.accent, L["Casting"])
     castKind = "portal"
   else
@@ -705,7 +705,7 @@ local function showIdle()
   end
   local title, sub, standing = idleLine()
   local shut = not ns.Session:IsOpen() and not ns.Demo:Active()
-  look(first and ns.SpellIcon(first.spell), title, sub, nil, L["Next portal"], shut and "shut" or "slit")
+  look(ns.CityIcon(first), title, sub, nil, L["Next portal"], shut and "shut" or "slit")
   -- The ring counts down how long the portal behind you still stands.
   local left = standing and ns.Portals:Left(standing.key)
   if left and ring.swipe then

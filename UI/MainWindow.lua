@@ -179,7 +179,7 @@ local function rebuildCells()
     cell.title = portal.spellName
     cell.tint = UI.TINTS[portal.key] or C.accent
     cell.unit = L["waiting"]
-    cell.icon:SetTexture(ns.SpellIcon(portal.spell) or UI.UNKNOWN_ICON)
+    cell.icon:SetTexture(ns.CityIcon(portal) or UI.UNKNOWN_ICON)
     cell.label:SetText(UI.SHORT[portal.key] or UI.Upper(portal.name or ""))
     cell:SetAttribute("type", "spell")
     cell:SetAttribute("spell", portal.spellName)
@@ -608,7 +608,7 @@ local function showRow(row, customer, y)
   local portal = ns.Portals:Get(customer.dest)
   local text, color = statusOf(customer)
   local class = classColor(customer)
-  row.dest.icon:SetTexture(portal and ns.SpellIcon(portal.spell) or UI.UNKNOWN_ICON)
+  row.dest.icon:SetTexture(portal and ns.CityIcon(portal) or UI.UNKNOWN_ICON)
   local flag = ns.Reports.Count(customer.key) > 0 and UI.Colored("! ", C.bad) or ""
   row.name:SetText(flag .. customer.name)
   UI.Color(row.name, class or C.text)

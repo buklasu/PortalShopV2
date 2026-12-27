@@ -102,6 +102,7 @@ Features\Inbox.lua
 Features\Trade.lua
 Features\Dispense.lua
 Features\WalkUp.lua
+Features\PadCursor.lua
 Features\SteamDeck.lua
 Features\TradeGuide.lua
 Features\FriendSupply.lua
