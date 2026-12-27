@@ -1007,7 +1007,7 @@ end
 local function buildPause(width, height)
   local pause = UI.Button(frame, UI.Upper(L["Pause"]), width, height or CHIP_HEIGHT, C.surface, C.soft)
   pause.label:SetFont(UI.TITLE_FONT, 12, "")
-  UI.WithPicture(pause, "pause", ns.small and 18 or 14)
+  UI.WithPicture(pause, "pause", 14)
   pause.glow = pause:CreateTexture(nil, "ARTWORK")
   pause.glow:SetAllPoints()
   UI.Paint(pause.glow, C.gold, 0.45)
@@ -1050,32 +1050,31 @@ end
 local function buildDeckHeader()
   header = {}
   header.toggle = buildChip()
-  header.toggle:SetSize(88, BUTTON_ROW)
+  header.toggle:SetSize(80, BUTTON_ROW)
   header.toggle:SetPoint("TOPLEFT", PAD, -8)
   header.state = UI.Title(frame, 12, C.dim)
   header.state:Hide()
-  header.pause = buildPause(84, BUTTON_ROW)
-  header.pause.label:SetFont(UI.TITLE_FONT, 17, "")
-  header.pause:SetPoint("LEFT", header.toggle, "RIGHT", 6, 0)
+  header.pause = buildPause(68, 22)
+  header.pause:SetPoint("LEFT", header.toggle, "RIGHT", 5, 0)
   local close = UI.Close(frame, function() MainWindow:Toggle() end)
   close:SetPoint("TOPRIGHT", -5, -11)
-  local options = UI.IconButton(frame, 30, "options")
-  options:SetPoint("RIGHT", close, "LEFT", -2, 0)
-  options:SetScript("OnClick", function() ns.Options:Toggle() end)
-  -- The rest of the big window's buttons, along the bottom.
-  local left
-  local function add(icon, title, onClick)
-    local button = UI.IconButton(frame, 30, icon)
-    if left then button:SetPoint("LEFT", left, "RIGHT", 4, 0) else button:SetPoint("BOTTOMLEFT", PAD, 4) end
+  local function add(icon, size, title, onClick)
+    local button = UI.IconButton(frame, size, icon)
     button:SetScript("OnClick", onClick)
     UI.Tooltip(button, title)
-    left = button
     return button
   end
-  add("earnings", L["Earnings"], function() ns.Earnings:Toggle() end)
-  add("trade", L["Fix trade"], unstickTrade)
-  add("test", L["Tester mode"], function() ns.TestPanel:Toggle() end)
-  local tavern = add("tavern", "Inn Finder", function() ns.TavernPanel:Toggle() end)
+  local options = add("options", 28, L["Options"], function() ns.Options:Toggle() end)
+  options:SetPoint("RIGHT", close, "LEFT", 1, 0)
+  local unstick = add("trade", 28, L["Fix trade"], unstickTrade)
+  unstick:SetPoint("RIGHT", options, "LEFT", -4, 0)
+  local tavern = add("tavern", 28, "Inn Finder", function() ns.TavernPanel:Toggle() end)
+  tavern:SetPoint("RIGHT", unstick, "LEFT", -4, 0)
+  -- The two you need less, along the bottom.
+  local earnings = add("earnings", 30, L["Earnings"], function() ns.Earnings:Toggle() end)
+  earnings:SetPoint("BOTTOMLEFT", PAD, 4)
+  local tester = add("test", 30, L["Tester mode"], function() ns.TestPanel:Toggle() end)
+  tester:SetPoint("LEFT", earnings, "RIGHT", 8, 0)
   tavern.unread = UI.Dot(tavern, 6, "OVERLAY", C.accent)
   tavern.unread:SetPoint("TOPRIGHT", -2, -2)
   header.tavern = tavern
