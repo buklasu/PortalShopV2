@@ -154,8 +154,6 @@ function Radar.Build(parent, size)
   disc.size = size
   UI.Tint(texture(disc, UI.ROUND, size, "BACKGROUND"), { 0.03, 0.09, 0.07 }, 0.9)
   UI.Tint(texture(disc, M .. "radar", size, "BORDER"), { 0.35, 0.85, 0.55 }, 0.55)
-  disc.sweep = texture(disc, M .. "sweep", size, "BORDER", 1, true)
-  UI.Tint(disc.sweep, { 0.3, 0.95, 0.55 }, 0.5)
   UI.Tint(texture(disc, M .. "pointer", 11, "ARTWORK", 2), C.white)
   disc.dots = {}
   for i = 1, DOTS do
@@ -178,7 +176,6 @@ end
 -- The dots glide to where people are, and no name stands on another.
 local labels = {}
 local function drawDisc(elapsed)
-  if ns.db.profile.gateMotion ~= false then disc.sweep:SetRotation(-now * 1.9) end
   wipe(labels)
   local size, glide = disc.size, min(1, elapsed * 9)
   for i, dot in ipairs(disc.dots) do
