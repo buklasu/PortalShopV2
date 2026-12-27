@@ -74,9 +74,11 @@ Domain\Stats.lua
 Domain\Version.lua
 Domain\Changelog.lua
 Domain\Similar.lua
+Domain\Heard.lua
 
 Features\Log.lua
 Features\Talk.lua
+Features\Words.lua
 Features\Test.lua
 Features\Free.lua
 Features\Alts.lua
@@ -147,6 +149,7 @@ UI\Options\Supplies.lua
 UI\Options\Chat.lua
 UI\Options\Tavern.lua
 UI\Options\Trade.lua
+UI\Options\Words.lua
 UI\Options\Window.lua
 UI\BlizzardOptions.lua
 UI\Earnings\Kit.lua

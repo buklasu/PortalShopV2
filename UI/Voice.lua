@@ -184,14 +184,22 @@ local SIGNALS = {
 local function onKey(_, pressed)
   if not key or not (IsShiftKeyDown() and IsControlKeyDown()) then return end
   local act = SIGNALS[pressed]
-  if act then act() end
+  if not act then return end
+  -- What was written down wrong is put right first. A word picked in the middle
+  -- goes the other way round: its place in the text must not move before.
+  local done = pressed == "F5" or pressed == "F6"
+  local picked = ns.TalkPanel.Picked()
+  local middle = picked and picked.spoken
+  if done and not middle then ns.Words.FixBox(field(), name) end
+  act()
+  if done and middle then ns.Words.FixBox(field(), name) end
 end
 
 -- Any other field of the shop: click into it, hold R4 and speak. What was there
 -- is replaced. tell gets "listen", "work" or nil.
 local watched = {}
 
-function Voice.Watch(box, tell)
+function Voice.Watch(box, tell, came)
   watched[#watched + 1] = { box = box, tell = tell }
   local function hear(phase_)
     if phase_ == "listen" then
@@ -204,7 +212,12 @@ function Voice.Watch(box, tell)
   box:HookScript("OnKeyDown", function(_, pressed)
     if not (IsShiftKeyDown() and IsControlKeyDown()) then return end
     if pressed == "F10" then hear("listen") elseif pressed == "F11" then hear("work")
-    elseif SIGNALS[pressed] then hear(nil) end
+    elseif SIGNALS[pressed] then
+      hear(nil)
+      if pressed ~= "F5" and pressed ~= "F6" and pressed ~= "F9" then return end
+      -- The words are in: raw to whoever teaches, put right for all others.
+      if came then came() else ns.Words.FixBox(box) end
+    end
   end)
   box:HookScript("OnEditFocusGained", function() tell(nil) end)
   box:HookScript("OnEditFocusLost", function() tell(nil) end)

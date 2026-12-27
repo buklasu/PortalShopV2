@@ -53,3 +53,22 @@ function Similar.Score(wanted, name)
   end
   return best <= math.floor(#a * 0.28 + 0.4) and 1 + best or nil
 end
+
+-- The part of a name that this sounds like, spelled as in the name. Strict:
+-- one slip in four letters, the same first letter, and no names shorter than
+-- that. Two words together can only be the whole name.
+function Similar.Part(phrase, name, whole)
+  local a = sound(phrase)
+  if #a < 4 then return nil end
+  local parts = { whole and name or nil }
+  if not whole then for part in string.gmatch(name, "%S+") do parts[#parts + 1] = part end end
+  local best, meant
+  for _, part in ipairs(parts) do
+    local b = sound(part)
+    if #b >= 4 and math.abs(#a - #b) <= 2 and string.lower(string.sub(phrase, 1, 1)) == string.lower(string.sub(part, 1, 1)) then
+      local off = changes(a, b, true)
+      if off <= math.floor(#b / (whole and 6 or 4)) and (not best or off < best) then best, meant = off, part end
+    end
+  end
+  return meant
+end

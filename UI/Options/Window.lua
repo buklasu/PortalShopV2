@@ -68,6 +68,8 @@ end
 local function deckPage(page)
   local left = Kit.Column(page, Kit.LEFT, Kit.TOP)
   left:Section(L["Steam Deck"], Settings.DECK)
+  local right = Kit.Column(page, Kit.RIGHT, Kit.TOP)
+  right:Card(L["My words"], Kit.Words)
 end
 
 local function adsPage(page)
