@@ -128,6 +128,7 @@ UI\Teleports.lua
 UI\ManaBar.lua
 UI\TradeBox.lua
 UI\MainWindow.lua
+UI\Radar.lua
 UI\Voice.lua
 UI\TalkPanel.lua
 UI\History.lua

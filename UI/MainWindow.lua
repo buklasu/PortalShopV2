@@ -970,6 +970,8 @@ function MainWindow:Toggle()
   self:Refresh()
 end
 
+function MainWindow.Rows() return rows end
+function MainWindow.List() return list end
 function MainWindow:Frame()
   return frame
 end

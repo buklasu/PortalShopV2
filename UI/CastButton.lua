@@ -416,6 +416,9 @@ local function buildRing()
   ring:SetScript("OnEvent", onCastEvent)
 end
 
+function CastButton.Frame() return button end
+function CastButton.Wheel() return ring end
+
 function CastButton:Build(parent, width, height)
   owner = parent
   if ns.small then

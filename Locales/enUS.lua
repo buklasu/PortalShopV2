@@ -1600,3 +1600,6 @@ L["Descriptions when you point at something"] = true
 L["What a button does, next to the mouse or the pad's cursor. Here in the options they always show."] = true
 L["The pad's cursor goes away by itself"] = true
 L["Four seconds without the D-pad and it leaves the window, so A cannot press anything there by accident. The D-pad brings it back."] = true
+L["coming"] = true
+L["stands"] = true
+L["going away"] = true

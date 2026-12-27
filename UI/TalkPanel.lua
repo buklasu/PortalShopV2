@@ -293,8 +293,11 @@ local function newRow()
   row.last = UI.Label(row, 11, C.dim)
   row.last:SetPoint("TOPLEFT", 9, -23)
   row.last:SetWidth(LIST_WIDTH - 20)
-  row.dot = UI.Dot(row, 7, "OVERLAY", C.accent)
-  row.dot:SetPoint("BOTTOMRIGHT", -7, 8)
+  -- Not read yet: a mark on the corner of their picture, never over the words.
+  row.dotRim = UI.Dot(row, 11, "OVERLAY", C.ground)
+  row.dot = UI.Dot(row, 8, "OVERLAY", C.accent)
+  row.dot:SetDrawLayer("OVERLAY", 1)
+  row.dotRim:SetPoint("CENTER", row.dot, "CENTER")
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   row:SetScript("OnClick", function(self, button)
     if self.more then
@@ -377,6 +380,14 @@ local function paintKind(row, talk)
   if dest and supply then
     kindIcon(row.also, nil, supply)
     x = x + 17
+  end
+  -- Nobody's picture: the mark stands before the name.
+  row.dot:ClearAllPoints()
+  if x > 9 then
+    row.dot:SetPoint("CENTER", row.kind, "TOPLEFT", 2, -2)
+  else
+    row.dot:SetPoint("LEFT", row, "TOPLEFT", 9, -12)
+    if row.dot:IsShown() then x = x + 12 end
   end
   row.name:SetPoint("TOPLEFT", x, -5)
   row.name:SetWidth(LIST_WIDTH - 13 - x - (row.pill:IsShown() and row.pill:GetWidth() + 4 or 0))
@@ -477,6 +488,8 @@ local function showList(talks)
     UI.Color(row.last, draft and C.gold or C.dim)
     local unread = (talk.unread or 0) > 0
     row.dot:SetShown(unread)
+    row.dotRim:SetShown(unread)
+    if unread and not draft then UI.Color(row.last, C.text) end
     local outcome, owed = TalkPanel.Outcome(talk)
     if filter == "bad" then outcome = talk.why end
     local look = outcome and LOOKS[outcome]
