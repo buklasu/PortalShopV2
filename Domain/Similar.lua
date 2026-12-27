@@ -73,23 +73,42 @@ function Similar.Part(phrase, name, whole)
   return meant
 end
 
+-- How far two sounds are from each other, 0 the same, 1 nothing in common.
+local function apart(a, b)
+  return changes(a, b, true) / math.max(#a, #b, 1)
+end
+
+local function offThing(a, name)
+  local b = sound(name)
+  if string.find(b, a, 1, true) then return 0.3 * (1 - #a / #b) end
+  local off = apart(a, b)
+  -- Only a part was said: "blizard" of a longer name.
+  if #a >= 4 and #a < #b then off = math.min(off, 0.15 + changes(a, b, false) / #a) end
+  return off
+end
+
+-- A person is called by the whole name, the first or the last.
+local function offPerson(a, name)
+  local off = apart(a, sound(name))
+  local extra = 0
+  for part in string.gmatch(name, "%S+") do
+    local b = sound(part)
+    if #a >= 3 and string.sub(b, 1, #a) == a then off = math.min(off, extra + 0.3 * (1 - #a / #b)) end
+    if #b >= 3 then off = math.min(off, extra + apart(a, b)) end
+    extra = 0.04
+  end
+  return off
+end
+
 -- The entries of a list that what was heard could be, the likeliest first.
 -- Here only the list counts: a plain word is never taken for a plain word.
-function Similar.Rank(phrase, list, most)
+function Similar.Rank(phrase, list, most, people)
   local a = sound(phrase)
   local found = {}
   if #a < 2 then return found end
-  for i, name in ipairs(list) do
-    local b = sound(name)
-    local off
-    if string.find(b, a, 1, true) then
-      off = 0.3 * (1 - #a / #b)
-    else
-      off = changes(a, b, true) / math.max(#a, #b)
-      -- Only a part was said: "blizard" of a longer name.
-      if #a >= 4 and #a < #b then off = math.min(off, 0.15 + changes(a, b, false) / #a) end
-    end
-    if off <= 0.5 then found[#found + 1] = { name = name, off = off, at = i } end
+  for i, entry in ipairs(list) do
+    local off = (people and offPerson or offThing)(a, entry.name)
+    if off <= 0.5 then found[#found + 1] = { name = entry.name, icon = entry.icon, tag = entry.tag, off = off, at = i } end
   end
   table.sort(found, function(x, y)
     if x.off ~= y.off then return x.off < y.off end

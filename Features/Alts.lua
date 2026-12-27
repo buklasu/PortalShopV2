@@ -41,6 +41,13 @@ function Alts.Of(key)
   return alt.of, alt.via
 end
 
+function Alts.Names()
+  local list = {}
+  for key, alt in pairs(store()) do if Alts.Of(key) then list[#list + 1] = alt.name end end
+  table.sort(list)
+  return list
+end
+
 function Alts.Link(name, friend)
   local key = ns.Key(name)
   store()[key] = { name = name, of = friend, via = "hand", at = time() }

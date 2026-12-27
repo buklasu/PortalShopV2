@@ -13,6 +13,7 @@ local LINE = 40
 local KEYS = { "qwertyuiop", "asdfghjkl'", "zxcvbnm" }
 local KEY_GAP = 3
 
+local empty
 local field, plate, teach, state, hint, note, count, pad, up, down
 local rows = {}
 local word, heard              -- the one being taught, what came out so far
@@ -60,6 +61,7 @@ local function paint(key)
     state:SetText(steps())
   end
   hint:SetShown(on)
+  empty:SetShown(not on and (field:GetText() or "") == "")
 end
 
 local function said(text, color)
@@ -202,7 +204,7 @@ function Kit.Words(inner)
   inner:Take(40)
   field = UI.Field(inner.parent, Kit.COLUMN - 98, 32)
   field:SetPoint("TOPLEFT", inner.x, -inner.y)
-  local empty = UI.Label(field, 14, C.dim)
+  empty = UI.Label(field, 14, C.dim)
   empty:SetPoint("LEFT", 10, 0)
   empty:SetText(L["A word, for example Frost"])
   hint = UI.Label(field, 14, C.gold)

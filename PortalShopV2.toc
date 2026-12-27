@@ -159,7 +159,7 @@ UI\Earnings\DayChart.lua
 UI\Earnings\SaleList.lua
 UI\Earnings\Window.lua
 UI\LogWindow.lua
-Features\SpellSearch.lua
+Features\Fields.lua
 UI\Clip.lua
 UI\Blocked.lua
 UI\Broker.lua

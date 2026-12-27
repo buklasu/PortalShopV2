@@ -63,7 +63,7 @@ function Voice.Status()
     return string.format(L["Sending in %.1f s   X send   B erase, hold: all"], math.max(0, deadline - GetTime())), C.gold
   end
   if phase == "fix" then return string.format(L["Hold %s and say the last word again   X send"], talkButton()), C.gold end
-  if phase == "ready" then return L["X send   B erase, hold: all   Y fix"], C.good end
+  if phase == "ready" then return ns.small and L["X send   B erase, hold: all   Y fix"] or L["X send   B erase   Y fix"], C.good end
   return string.format(L["Speak to %s"], who), C.gold
 end
 

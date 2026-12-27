@@ -9,7 +9,7 @@ ns.Free = Free
 -- prices.
 
 local guild, friends = {}, {}
-local friendNames = {}
+local friendNames, guildNames = {}, {}
 
 local function base(key)
   return (string.match(key or "", "^([^%-]+)")) or key
@@ -24,12 +24,15 @@ local function add(list, name)
 end
 
 local function readGuild()
-  guild = {}
+  guild, guildNames = {}, {}
   if not IsInGuild or not IsInGuild() or not GetNumGuildMembers then return end
   local ok, total = pcall(GetNumGuildMembers)
   for i = 1, (ok and ns.Number(total)) or 0 do
     local okInfo, name = pcall(GetGuildRosterInfo, i)
-    if okInfo then add(guild, name) end
+    if okInfo then
+      add(guild, name)
+      guildNames[#guildNames + 1] = ns.Text(name)
+    end
   end
 end
 
@@ -62,6 +65,10 @@ end
 
 function Free.Names()
   return friendNames
+end
+
+function Free.GuildNames()
+  return guildNames
 end
 
 -- Them, or any of them on another character.
