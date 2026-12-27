@@ -1456,7 +1456,9 @@ local tradeStrata
 
 function MainWindow:TradeAside()
   local trade = TradeFrame
-  if trade and UI.OnTop() and not InCombatLockdown() then
+  -- The Inn Finder is above everything, and you trade from it.
+  local inn = PortalShopV2Tavern
+  if trade and (UI.OnTop() or inn and inn:IsShown()) and not InCombatLockdown() then
     tradeStrata = tradeStrata or trade:GetFrameStrata()
     trade:SetFrameStrata("HIGH")
     trade:SetFrameLevel(500)
@@ -1513,10 +1515,8 @@ end
 
 function MainWindow:OnEnable()
   build()
-  if ns.small or UI.OnTop() then
-    self:RegisterEvent("TRADE_SHOW", "TradeAside")
-    self:RegisterEvent("TRADE_CLOSED", "TradeBack")
-  end
+  self:RegisterEvent("TRADE_SHOW", "TradeAside")
+  self:RegisterEvent("TRADE_CLOSED", "TradeBack")
   self:RegisterMessage(ns.OPEN_CHANGED, "ApplyPeek")
   self:RegisterEvent("PLAYER_REGEN_ENABLED", "ApplyPeek")
   self:RegisterEvent("PLAYER_REGEN_DISABLED", function() if peek then ClearOverrideBindings(peek) end end)

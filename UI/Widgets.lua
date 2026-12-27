@@ -464,8 +464,8 @@ function UI.OnTop()
   return profile and profile.onTop and (profile.steamDeck or profile.deckView) and true or false
 end
 
-function UI.Lift(frame, level)
-  if not UI.OnTop() then return end
+function UI.Lift(frame, level, always)
+  if not always and not UI.OnTop() then return end
   frame:SetFrameStrata("HIGH")
   frame:SetFrameLevel(level)
 end
