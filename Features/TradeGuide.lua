@@ -183,7 +183,7 @@ local function usualSpot()
         -- Bigger fonts make that window taller, so its buttons are lower: when
         -- enough clicks agree on another height, they are right.
         local usual = middle(clicks())
-        if usual and #clicks() >= 4 and math.abs(usual - place[2]) > 6 then return place[1], usual end
+        if profile().steamDeck and usual and #clicks() >= 4 and math.abs(usual - place[2]) > 6 then return place[1], usual end
         return place[1], place[2]
       end
     end
@@ -276,6 +276,17 @@ local function measured()
   return ns.SteamDeck.Width() / 2 - LEFT_OF_MIDDLE, y - more / 2
 end
 
+-- Does that window say "has changed their trade offer" too? The game knows. The
+-- signs on the Trade button are only read where it does not say.
+local function longer()
+  local button = TradeFrameTradeButton
+  if C_TradeInfo and C_TradeInfo.ShouldShowTradeOfferWarning or button and button.WarningIcon then
+    local ok, changed = pcall(warned)
+    if ok and not ns.IsSecret(changed) then return changed end
+  end
+  return offerChanged()
+end
+
 local function spot()
   local ok, exactX, exactY = pcall(measured)
   if ok and exactX then return exactX, exactY end
@@ -284,7 +295,7 @@ local function spot()
     note("spot", trouble)
   end
   local x, y = usualSpot()
-  if offerChanged() then y = y - CHANGED_DOWN end
+  if longer() then y = y - CHANGED_DOWN end
   return x, y
 end
 
@@ -292,13 +303,17 @@ TradeGuide.Spot = spot
 
 local function learn()
   local x, y = mouse()
-  if offerChanged() then y = y + CHANGED_DOWN end
+  if longer() then y = y + CHANGED_DOWN end
   for name, place in pairs(spots()) do
     if math.abs(x - place[1]) <= ACCEPT_WIDTH / 2 + 6 and math.abs(y - place[2]) <= ACCEPT_HEIGHT / 2 + 14 then
       ns.db.global.acceptSpot = name
       note("accept-at", name, math.floor(x), math.floor(y))
       return
     end
+  end
+  if math.abs(x - (ns.SteamDeck.Width() / 2 - LEFT_OF_MIDDLE)) > ACCEPT_WIDTH / 2 + 10 then
+    note("accept-at", "not there", math.floor(x), math.floor(y))
+    return
   end
   remember(y)
   -- Somewhere else: only believed when it is seen twice.
@@ -341,7 +356,16 @@ local function bringHere()
   frame:SetFrameStrata("FULLSCREEN_DIALOG")
 end
 
+-- Not a copper in it yet from someone who has to pay: the game takes Trade at
+-- once then, without asking, and what you put in would go for nothing.
+local function nothingYet()
+  if profile().steamDeck then return false end
+  local ok, short, offered = pcall(ns.Trade.Underpaid, ns.Trade)
+  return ok and short == true and (offered or 0) <= 0
+end
+
 local function showTrade()
+  if nothingYet() then return dark() end
   if not TradeFrameTradeButton or not TradeFrameTradeButton:IsVisible() then return dark() end
   bringHere()
   if not profile().tradeGuide then return end
@@ -429,7 +453,7 @@ function TradeGuide:TRADE_SHOW()
 end
 
 function TradeGuide:Confirm()
-  note("button", offerChanged() and "changed" or "same", describe())
+  note("button", longer() and "changed" or "same", offerChanged() and "sign" or "no sign", describe())
   presses, confirmAt = presses + 1, GetTime()
   if presses >= 2 then return showAccept() end
   local mine = round
@@ -457,7 +481,9 @@ end
 
 function TradeGuide:TRADE_ACCEPT_UPDATE(_, mine)
   if mine == 1 then
-    if GetTime() - confirmAt < 30 then pcall(learn) end
+    -- Only a click on Accept in this very trade. With no gold in it Trade counts
+    -- at once and no Accept window comes: that click was on Trade.
+    if presses >= 1 and GetTime() - confirmAt < 30 then pcall(learn) end
     presses = -1
     dark()
     sendHome()
@@ -466,16 +492,43 @@ function TradeGuide:TRADE_ACCEPT_UPDATE(_, mine)
   end
 end
 
+-- The gold is in (or out again): Trade lights up only now.
+function TradeGuide:TRADE_MONEY_CHANGED()
+  if presses ~= 0 then return end
+  local mine = round
+  C_Timer.After(SETTLE, function()
+    if mine ~= round or presses ~= 0 or ns.Dispense and (ns.Dispense:Short() or ns.Dispense:Filling()) then return end
+    showTrade()
+  end)
+end
+
 function TradeGuide:TRADE_CLOSED()
   round, presses = round + 1, 0
   dark()
   sendHome()
 end
 
+-- Places learned from clicks on Trade: that window is always in the middle, so
+-- anything far to the side was never Accept.
+local function forgetWrong()
+  local global = ns.db.global
+  local middleX = ns.SteamDeck.Width() / 2 - LEFT_OF_MIDDLE
+  local function off(place)
+    return type(place) == "table" and math.abs((place[1] or 0) - middleX) > ACCEPT_WIDTH / 2 + 10
+  end
+  if not off(global.acceptSpot) and not off(global.acceptSeen) then return end
+  if off(global.acceptSpot) then global.acceptSpot = nil end
+  global.acceptSeen = nil
+  global.acceptClicks = {}
+  note("accept-at", "forgot a wrong place")
+end
+
 function TradeGuide:OnEnable()
   self:RegisterEvent("TRADE_SHOW")
   self:RegisterEvent("TRADE_ACCEPT_UPDATE")
   self:RegisterEvent("TRADE_CLOSED")
+  self:RegisterEvent("TRADE_MONEY_CHANGED")
+  forgetWrong()
   pcall(self.RegisterEvent, self, "SECURE_TRANSFER_CONFIRM_TRADE_ACCEPT", "Confirm")
   pcall(self.RegisterEvent, self, "SECURE_TRANSFER_CANCEL", "Gone")
 end

@@ -135,6 +135,10 @@ function Group:ThankTip(customer)
   return true
 end
 
+local function justPaid(customer)
+  return customer.paidAt ~= nil and GetTime() - customer.paidAt < 3
+end
+
 function Group:Thank(customer)
   if Customers:Spare(customer) > 0 then
     reply(customer, "paidPlaces", 60)
@@ -145,6 +149,12 @@ function Group:Thank(customer)
     -- The thanks for the food and water named the portal too.
     customer.saidThanks = nil
     if customer.status == "paid" and ns.Portals:IsOpen(customer.dest) then Customers:SetStatus(customer, "ported") end
+    return ns.Changed()
+  end
+  -- Their portal stands and they were told so a moment ago: "yours opens in a
+  -- moment" or "please wait" after that would send them the wrong way.
+  if customer.status == "ported" and justPaid(customer) and ns.Portals:IsOpen(customer.dest) then
+    self:ThankTip(customer)
     return ns.Changed()
   end
   local tip = not ns.TipsOnly() and customer.dest and not customer.tipThanked and Customers:Tip(customer) > 0
@@ -470,7 +480,9 @@ local function useOpen(customer)
   if customer.status ~= "paid" or not customer.unit or not customer.dest or customer.pickup then return false end
   if not ns.Portals:IsOpen(customer.dest) or not Customers:HasPaid(customer) then return false end
   Customers:SetStatus(customer, "ported")
-  reply(customer, ns.Help.Others(customer) and "openTwo" or "open", 60)
+  -- The thanks for food and water with it said already that it is open.
+  if customer.saidThanks then return true end
+  reply(customer, ns.Help.Others(customer) and "openTwo" or justPaid(customer) and "thanksOpen" or "open", 60)
   return true
 end
 

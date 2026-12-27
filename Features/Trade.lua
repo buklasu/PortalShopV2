@@ -53,6 +53,7 @@ local function credit(name, amount, quiet)
   end
   local wasPaid = Customers:HasPaid(customer)
   customer.paid = customer.paid + amount
+  customer.paidAt = GetTime()
   -- You accepted the trade: what they gave is the price you agreed to.
   if not ns.TipsOnly() and not Customers:HasPaid(customer) and ns.db.profile.acceptIsDeal ~= false then
     local small = Customers:Owed(customer) <= ns.SMALL_CHANGE
