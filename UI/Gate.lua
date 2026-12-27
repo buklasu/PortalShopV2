@@ -4,7 +4,7 @@ local UI = ns.UI
 local C = UI.C
 
 -- What moves in the wheel: three blades that shut it when there is nothing to
--- do, a portal that opens over its icon while you cast, water that floods the
+-- do, a spark that burns a circle round the icon while you cast a portal, water that floods the
 -- icon while you make it, sparks from the ring, a coin, the seconds left.
 -- The icon is the game's own and nothing touches it until you press.
 -- Only pictures: nothing here casts, sells or decides anything.
@@ -34,13 +34,16 @@ local PURPLE = { 0.7, 0.5, 1 }
 local DRINK_SECONDS, FOOD_SECONDS = 30, 30
 local DEEP = { 0.1, 0.38, 0.95 }
 local BUBBLES, SPARKS, COMETS = 7, 14, 3
+local EMBERS = 44
+local CIRCLE = 0.329          -- where the fire runs, as a share of the wheel
 local BREAK, DONE, COIN = 1.9, 0.9, 1.0
 
 local well, tank, top, front, ring, metal
-local size, unit, iconWide
+local size, unit
 local cover, light, light2, core, icon
 local waves, bubbles, sparks, comets = {}, {}, {}, {}
-local shade, halo, edge, lit, oval, blades, emblem, flash, shock, words, drop, coin
+local fires, blaze, embers, head, tip = {}, {}, {}, nil, nil
+local blades, emblem, flash, shock, words, drop, coin
 local tag, tagText, tagLast
 
 local now = 0
@@ -49,12 +52,14 @@ local from, to, movedAt = OPEN, OPEN, nil
 local angle, spin = 0, 0
 local work                   -- { kind, tint, start, length } while something is made
 local water, waterAt, waterCost, waterLeft, lastWater, lastSeen
+local burning, burntAt, burntTint
 local coinAt, doneAt, doneTint, brokeAt
 local level = 0
 local iconAlpha, iconX
 
 local sin, cos, floor, max, min, exp = math.sin, math.cos, math.floor, math.max, math.min, math.exp
 local TAU = math.pi * 2
+local atan2 = math.atan2 or math.atan
 
 local function moving()
   return ns.db.profile.gateMotion ~= false
@@ -118,22 +123,6 @@ local function buildWater()
 end
 
 local function buildTop()
-  -- The portal: the icon goes dark, and an oval of light opens with the city in it.
-  shade = art(top, UI.ROUND, "BACKGROUND", 0, size * WELL)
-  halo = art(top, UI.GLOW, "BACKGROUND", 1, 1, nil, true)
-  edge = art(top, UI.ROUND, "BACKGROUND", 2, 1)
-  lit = UI.CircleIcon(top, iconWide, "BACKGROUND")
-  lit:SetDrawLayer("BACKGROUND", 3)
-  lit:SetPoint("CENTER")
-  round(halo)
-  round(edge)
-  if top.CreateMaskTexture and lit.AddMaskTexture then
-    oval = top:CreateMaskTexture()
-    oval:SetTexture(UI.ROUND, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    oval:SetPoint("CENTER")
-    oval:SetSize(1, 1)
-    lit:AddMaskTexture(oval)
-  end
   for i = 1, SPARKS do
     sparks[i] = art(front, M .. "spark", "ARTWORK", 4, unit * 0.05)
   end
@@ -144,8 +133,46 @@ local function buildTop()
   flash = art(top, UI.ROUND, "OVERLAY", 3, size * WELL, nil, true)
   shock = art(top, M .. "shock", "OVERLAY", 4, size, nil, true)
   coin = art(top, M .. "penny", "OVERLAY", 5, unit * 0.7)
-  for _, texture in ipairs({ shade, halo, edge, lit, words, drop, blades, emblem, flash, shock, coin }) do texture:Hide() end
+  for _, texture in ipairs({ words, drop, blades, emblem, flash, shock, coin }) do texture:Hide() end
   for _, spark in ipairs(sparks) do spark:Hide() end
+end
+
+-- The burning circle: the game's own cooldown sweep draws it as far as the cast
+-- is. Three drawings of the fire change places all the time, so it flickers.
+local function newFire(file, hot)
+  local sweep = CreateFrame("Cooldown", nil, well, "CooldownFrameTemplate")
+  if not sweep.SetSwipeTexture then return end
+  sweep:SetPoint("CENTER")
+  sweep:SetSize(size, size)
+  sweep:SetFrameLevel(well:GetFrameLevel() + 3)
+  sweep:SetSwipeTexture(M .. file)
+  sweep:SetDrawEdge(false)
+  sweep:SetDrawBling(false)
+  sweep:SetHideCountdownNumbers(true)
+  sweep:SetReverse(true)
+  sweep.noCooldownCount = true
+  sweep.hot = hot
+  sweep:EnableMouse(false)
+  sweep:Hide()
+  fires[#fires + 1] = sweep
+end
+
+local function buildFire()
+  for i, letter in ipairs({ "a", "b", "c" }) do
+    newFire("fire" .. letter)
+    newFire("hot" .. letter, true)
+    -- The whole circle, for the moment after the last spark.
+    blaze[i] = art(top, M .. (i == 3 and "hota" or "fire" .. letter), "ARTWORK", i, size, nil, true)
+    blaze[i]:Hide()
+  end
+  for i = 1, EMBERS do
+    embers[i] = art(front, M .. "streak", "ARTWORK", 5, unit * 0.4, nil, true)
+    embers[i]:Hide()
+  end
+  head = art(front, UI.GLOW, "ARTWORK", 6, unit * 0.62, nil, true)
+  tip = art(front, M .. "spark", "ARTWORK", 7, unit * 0.2)
+  head:Hide()
+  tip:Hide()
 end
 
 -- The seconds left, on a riveted plate that sits on the foot of the ring: clear
@@ -165,7 +192,7 @@ end
 
 -- The wheel's own parts, made once. The icon it gives back is the spell's.
 function Gate.Build(button, wheel, wheelSize, iconSize, bronze)
-  ring, metal, size, unit, iconWide = wheel, bronze, wheelSize, wheelSize * 0.5485, iconSize
+  ring, metal, size, unit = wheel, bronze, wheelSize, wheelSize * 0.5485
   well = CreateFrame("Frame", nil, button)
   well:SetSize(size * WELL, size * WELL)
   well:SetPoint("CENTER", ring, "CENTER")
@@ -198,6 +225,7 @@ function Gate.Build(button, wheel, wheelSize, iconSize, bronze)
   front:SetAllPoints(well)
   front:SetFrameLevel(ring:GetFrameLevel() + 2)
   buildTop()
+  buildFire()
   for i = 1, COMETS do
     comets[i] = ring:CreateTexture(nil, "ARTWORK", nil, 1)
     comets[i]:SetTexture(M .. "comet")
@@ -243,7 +271,6 @@ function Gate.Work(kind, color, start, length)
   end
   if work and work.kind == kind and work.start == start then return end
   work = { kind = kind, tint = color, start = start or GetTime(), length = length or 3 }
-  if kind == "portal" then lit:SetTexture(icon:GetTexture()) end
 end
 
 -- "mana": as high as your mana is towards that cost. "drink": it runs out.
@@ -309,25 +336,93 @@ local function drawLight(close)
   light2:SetRotation(now * 1.2)
 end
 
-local function drawPortal(share)
-  if not (work and work.kind == "portal") then
-    for _, texture in ipairs({ shade, halo, edge, lit }) do show(texture, 0) end
-    return
+-- The same number for the same spark every time, 0 to 1.
+local function chance(i, salt)
+  local value = sin(i * 12.9898 + salt * 78.233) * 43758.5453
+  return value - floor(value)
+end
+
+local function lightFire(on)
+  for _, sweep in ipairs(fires) do
+    if on then
+      local color = sweep.hot and UI.Lighten(on.tint, 0.78) or on.tint
+      sweep:SetSwipeColor(color[1], color[2], color[3], 1)
+      sweep:SetCooldown(on.start, on.length)
+      sweep:Show()
+    else
+      sweep:Hide()
+    end
   end
-  local wide = iconWide * (0.02 + 0.98 * ease(share) ^ 1.15)
-  local high = iconWide * (0.16 + 0.84 * min(1, share * 3.2))
-  local beat = 1 + 0.12 * sin(now * 11)
-  UI.Tint(shade, { 0.02, 0.035, 0.035 })
-  show(shade, min(1, share * 14) * 0.8)
-  UI.Tint(halo, work.tint)
-  halo:SetSize(wide * 1.25 + unit * 0.55 * beat, high * 1.25 + unit * 0.35 * beat)
-  show(halo, 1)
-  local rim = unit * 0.085 * beat
-  UI.Tint(edge, UI.Lighten(work.tint, 0.75))
-  edge:SetSize(wide + rim, high + rim)
-  show(edge, 1)
-  if oval then oval:SetSize(max(0.5, wide), high) end
-  show(lit, oval and 1 or 0)
+end
+
+-- A spark that left the circle some time ago, on its way out or in.
+local function drawEmber(i, texture, share, color)
+  local life = 0.4 + 0.45 * chance(i, 1)
+  local way = (now / life + chance(i, 2)) % 1
+  local born = share - way * life / work.length
+  if i % 4 == 0 then born = share * chance(i, 3) end
+  if born <= 0 or share >= 1 then return show(texture, 0) end
+  local turn = born * TAU - math.pi / 2
+  local x, y = cos(turn), -sin(turn)
+  local side = chance(i, 4)
+  local out = side > 0.4 and 0.6 or -0.45
+  local far = (0.14 + 0.30 * chance(i, 5)) * size
+  local along = 0.35 + 0.75 * side
+  -- Thrown out of the circle and a little back along it, then it falls.
+  local dx, dy = x * out - sin(turn) * -along, y * out + cos(turn) * along
+  local px = x * CIRCLE * size + dx * far * way
+  local py = y * CIRCLE * size + dy * far * way - 0.07 * size * way * way
+  texture:SetPoint("CENTER", px, py)
+  texture:SetRotation(atan2(dy * far - 0.14 * size * way, dx * far))
+  local long = unit * (0.30 + 0.20 * chance(i, 6)) * (1 - 0.45 * way)
+  texture:SetSize(long, long)
+  UI.Tint(texture, color)
+  show(texture, min(1, (1 - way) * 1.7))
+end
+
+local function drawPortal(share)
+  local on = work and work.kind == "portal" and work or nil
+  if on ~= burning then
+    if on then
+      burntAt = nil
+    elseif not brokeAt and not burntAt and mode == "open" then
+      burntAt, burntTint = now, burning.tint
+    end
+    burning = on
+    lightFire(on)
+  end
+  if on and share >= 1 and burntAt == nil then burntAt, burntTint = now, on.tint end
+  if not on or share >= 1 then
+    show(head, 0)
+    show(tip, 0)
+    for _, ember in ipairs(embers) do show(ember, 0) end
+  else
+    for i, sweep in ipairs(fires) do
+      local beat = 0.5 + 0.5 * sin(now * 9 + floor((i - 1) / 2) * TAU / 3)
+      sweep:SetAlpha(0.25 + 0.75 * beat)
+    end
+    local pale = UI.Lighten(on.tint, 0.6)
+    for i, ember in ipairs(embers) do drawEmber(i, ember, share, pale) end
+    local turn = share * TAU - math.pi / 2
+    local x, y = cos(turn) * CIRCLE * size, -sin(turn) * CIRCLE * size
+    local beat = 1 + 0.14 * sin(now * 31) + 0.08 * sin(now * 47)
+    head:SetPoint("CENTER", x, y)
+    head:SetSize(unit * 0.72 * beat, unit * 0.72 * beat)
+    UI.Tint(head, on.tint)
+    show(head, 1)
+    tip:SetPoint("CENTER", x, y)
+    tip:SetSize(unit * 0.21 * beat, unit * 0.21 * beat)
+    UI.Tint(tip, UI.Lighten(on.tint, 0.88))
+    show(tip, 1)
+  end
+  -- The circle is closed: it flares up once and goes out.
+  local since = burntAt and now - burntAt
+  local left = since and since < 0.8 and 1 - ease(since / 0.8) or 0
+  for i, ring in ipairs(blaze) do
+    if left > 0 then UI.Tint(ring, i == 3 and UI.Lighten(burntTint, 0.78) or burntTint) end
+    show(ring, left)
+  end
+  if left <= 0 and not on then burntAt = nil end
 end
 
 local function drawWater(share)
@@ -555,10 +650,17 @@ function Gate.Still()
   show(light, shut * 0.95)
   show(light2, 0)
   show(core, shut)
-  for _, texture in ipairs({ shade, halo, edge, lit, words, drop, flash, shock, coin }) do show(texture, 0) end
+  for _, texture in ipairs({ words, drop, flash, shock, coin }) do show(texture, 0) end
   for _, list in ipairs({ sparks, comets, bubbles }) do
     for _, texture in ipairs(list) do show(texture, 0) end
   end
+  for _, list in ipairs({ embers, blaze }) do
+    for _, texture in ipairs(list) do show(texture, 0) end
+  end
+  show(head, 0)
+  show(tip, 0)
+  burning, burntAt = nil, nil
+  lightFire(nil)
   tank:Hide()
   icon:SetPoint("CENTER", 0, 0)
   icon:SetAlpha(Gate.faded and 0.45 or 1)

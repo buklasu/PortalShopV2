@@ -508,7 +508,8 @@ local function look(icon, title, sub, tint, kind, gate)
   ns.Gate.Work(nil)
   ns.Gate.Water(nil)
   ns.Gate.Show(gate or "open", tint)
-  button.icon:SetTexture(icon or UI.UNKNOWN_ICON)
+  -- Behind the closing blades the last city stays, not some other one.
+  if gate ~= "slit" or not button.icon:GetTexture() then button.icon:SetTexture(icon or UI.UNKNOWN_ICON) end
   button.icon:SetDesaturated(faded)
   button.title:SetText(title)
   button.sub:SetText(sub)
