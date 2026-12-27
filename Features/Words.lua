@@ -104,6 +104,7 @@ local function handNames()
     if type(talk.name) == "string" and not string.find(talk.name, "[;%c]") then names[#names + 1] = talk.name end
   end
   for _, entry in ipairs(store()) do names[#names + 1] = (string.gsub(entry.word, "[;%c]", "")) end
+  for _, spell in ipairs(ns.SpellSearch.Names()) do names[#names + 1] = (string.gsub(spell, "[;%c]", "")) end
   if #names > 0 then theirs.ctx = theirs.ctx .. ";" .. table.concat(names, ";") end
 end
 

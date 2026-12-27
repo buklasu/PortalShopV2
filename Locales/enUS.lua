@@ -1630,3 +1630,4 @@ L["Nothing learned yet."] = true
 L["My words"] = true
 L["Dictation writes something else than you say? Type the word, press Teach and say it 3 times."] = true
 L["A word, for example Frost"] = true
+L["Your spells"] = true

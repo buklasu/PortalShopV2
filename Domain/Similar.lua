@@ -72,3 +72,29 @@ function Similar.Part(phrase, name, whole)
   end
   return meant
 end
+
+-- The entries of a list that what was heard could be, the likeliest first.
+-- Here only the list counts: a plain word is never taken for a plain word.
+function Similar.Rank(phrase, list, most)
+  local a = sound(phrase)
+  local found = {}
+  if #a < 2 then return found end
+  for i, name in ipairs(list) do
+    local b = sound(name)
+    local off
+    if string.find(b, a, 1, true) then
+      off = 0.3 * (1 - #a / #b)
+    else
+      off = changes(a, b, true) / math.max(#a, #b)
+      -- Only a part was said: "blizard" of a longer name.
+      if #a >= 4 and #a < #b then off = math.min(off, 0.15 + changes(a, b, false) / #a) end
+    end
+    if off <= 0.5 then found[#found + 1] = { name = name, off = off, at = i } end
+  end
+  table.sort(found, function(x, y)
+    if x.off ~= y.off then return x.off < y.off end
+    return x.at < y.at
+  end)
+  for i = #found, (most or 5) + 1, -1 do found[i] = nil end
+  return found
+end
