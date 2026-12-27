@@ -38,7 +38,7 @@ local BREAK, DONE, COIN = 1.9, 0.9, 1.0
 
 local well, tank, top, front, ring, metal
 local size, unit, iconWide
-local back, cover, light, light2, core, icon
+local cover, light, light2, core, icon
 local waves, bubbles, sparks, comets = {}, {}, {}, {}
 local shade, halo, edge, lit, oval, blades, emblem, flash, shock, words, drop, coin
 local tag, tagText, tagLast
@@ -178,7 +178,6 @@ function Gate.Build(button, wheel, wheelSize, iconSize, bronze)
       well.mask = mask
     end
   end
-  back = art(well, UI.ROUND, "BACKGROUND", 0, size * WELL)
   icon = UI.CircleIcon(well, iconSize, "BORDER")
   icon:SetPoint("CENTER")
   cover = art(well, UI.ROUND, "ARTWORK", 1, size * WELL)
@@ -225,8 +224,6 @@ function Gate.Show(wanted, color)
   if wanted ~= "open" then
     work, water = nil, nil
   end
-  local dark = UI.Shade(color or BRONZE, 0.18)
-  UI.Tint(back, dark)
   if not moving() then Gate.Still() end
 end
 
