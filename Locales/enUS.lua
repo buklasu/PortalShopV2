@@ -1601,3 +1601,12 @@ L["What a button does, next to the mouse or the pad's cursor. Here in the option
 L["The pad's cursor goes away by itself"] = true
 L["Four seconds without the D-pad and it leaves the window, so A cannot press anything there by accident. The D-pad brings it back."] = true
 L["coming"] = true
+L["Copied: %s"] = true
+L["Copy"] = true
+L["Paste"] = true
+L["Not blocked"] = true
+L["Not blocked."] = true
+L["Not blocked. Unblocked %s"] = true
+L["Nobody like \"%s\", blocked or not."] = true
+L["%d of %d"] = true
+L["Search a name"] = true

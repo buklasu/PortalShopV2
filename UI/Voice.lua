@@ -187,6 +187,29 @@ local function onKey(_, pressed)
   if act then act() end
 end
 
+-- Any other field of the shop: click into it, hold R4 and speak. What was there
+-- is replaced. tell gets "listen", "work" or nil.
+local watched = {}
+
+function Voice.Watch(box, tell)
+  watched[#watched + 1] = { box = box, tell = tell }
+  local function hear(phase_)
+    if phase_ == "listen" then
+      box:HighlightText()
+      if WowVoiceIndicator then WowVoiceIndicator:Hide() end
+    end
+    tell(phase_)
+  end
+  watched[#watched].hear = hear
+  box:HookScript("OnKeyDown", function(_, pressed)
+    if not (IsShiftKeyDown() and IsControlKeyDown()) then return end
+    if pressed == "F10" then hear("listen") elseif pressed == "F11" then hear("work")
+    elseif SIGNALS[pressed] then hear(nil) end
+  end)
+  box:HookScript("OnEditFocusGained", function() tell(nil) end)
+  box:HookScript("OnEditFocusLost", function() tell(nil) end)
+end
+
 local HOLD_B = 0.5
 local held
 

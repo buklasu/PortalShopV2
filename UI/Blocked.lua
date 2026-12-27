@@ -11,18 +11,31 @@ local STATUS_HEIGHT = 30
 local DATE_FORMAT = "%d %b"
 local SCROLL_STEP = ROW_HEIGHT * 2
 local BUTTON_WIDTH = 80
-local BUTTON_ROOM = BUTTON_WIDTH * 2 + 36
+local BUTTON_ROOM = BUTTON_WIDTH * 3 + 48
+local BAR_HEIGHT = 52
+local FOUND_MAX = 12
 local CLEAR_WIDTH = 140
 local WIDTH = ns.Hub.BODY_WIDTH - INSET * 2
 
-local child, empty, status
+local child, empty, status, bar, scroll
+local wanted = ""
 local headers = {}
 local rows = {}
 
+local function hit(name)
+  return ns.Similar.Score(wanted, name)
+end
+
 local function names()
   local sorted = {}
-  for key, name in pairs(ns.db.global.blocked) do sorted[#sorted + 1] = { key = key, name = name } end
-  table.sort(sorted, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
+  for key, name in pairs(ns.db.global.blocked) do
+    local score = hit(name)
+    if score then sorted[#sorted + 1] = { key = key, name = name, score = score } end
+  end
+  table.sort(sorted, function(a, b)
+    if a.score ~= b.score then return a.score < b.score end
+    return string.lower(a.name) < string.lower(b.name)
+  end)
   return sorted
 end
 
@@ -59,7 +72,7 @@ local function textButton(row, x, onClick)
 end
 
 local function primaryClicked(row)
-  if row.kind == "theirs" then ns.Group:Block(row.who) else ns.Freeload.Pardon(row.who) end
+  if row.kind == "theirs" or row.kind == "free" then ns.Group:Block(row.who) else ns.Freeload.Pardon(row.who) end
 end
 
 local function shareClicked(row)
@@ -84,6 +97,8 @@ local function buildRow(index)
   row.reason:SetWidth(WIDTH - 14 - BUTTON_ROOM)
   row.primary = textButton(row, -12, primaryClicked)
   row.share = textButton(row, -24 - BUTTON_WIDTH, shareClicked)
+  row.copy = textButton(row, -36 - BUTTON_WIDTH * 2, function(self) ns.Clip.Copy(self.who) end)
+  row.copy.label:SetText(L["Copy"])
   rows[index] = row
   return row
 end
@@ -118,10 +133,50 @@ local function placeTheirs(index, entry, y, kind)
   return after
 end
 
+-- Someone you looked for who is not blocked: said plainly, and since when.
+local function placeFree(index, entry, y)
+  local row, after = place(index, y)
+  row.kind, row.key, row.who = "free", entry.key, entry.name
+  row.name:SetText(entry.name)
+  row.reason:SetText(entry.since and string.format(L["Not blocked. Unblocked %s"], entry.since) or L["Not blocked."])
+  row.primary.label:SetText(L["Block"])
+  row.share:Hide()
+  return after
+end
+
+local function unblockedAt(key)
+  local since
+  for _, line in ipairs(ns.Talk.History(key) or {}) do
+    if line.who == "event" and string.find(line.text, "^unblocked") then
+      since = (line.t and date(DATE_FORMAT, line.t) .. ", " or "") .. (line.at or "")
+    end
+  end
+  return since
+end
+
+-- Everyone you ever talked to, for a name that is not on the list.
+local function others()
+  local found = {}
+  if #wanted < 2 then return found end
+  for _, talk in ipairs(ns.Talk.Everyone()) do
+    local score = talk.name and not ns.db.global.blocked[talk.key] and hit(talk.name)
+    if score then found[#found + 1] = { key = talk.key, name = talk.name, score = score } end
+  end
+  table.sort(found, function(a, b)
+    if a.score ~= b.score then return a.score < b.score end
+    return a.key < b.key
+  end)
+  for i = #found, FOUND_MAX + 1, -1 do found[i] = nil end
+  for _, entry in ipairs(found) do entry.since = unblockedAt(entry.key) end
+  return found
+end
+
 local function split()
   local net, suspects = {}, {}
   for _, entry in ipairs(ns.Reports.Listed()) do
-    if entry.verdict == ns.Reports.BLOCK then
+    if not hit(entry.name) then
+      -- Not who you look for.
+    elseif entry.verdict == ns.Reports.BLOCK then
       net[#net + 1] = entry
     else
       suspects[#suspects + 1] = entry
@@ -139,7 +194,7 @@ local function section(which, list, index, y)
   y = y + HEADER_HEIGHT
   for _, entry in ipairs(list) do
     index = index + 1
-    y = placeTheirs(index, entry, y, which)
+    y = (which == "free" and placeFree or placeTheirs)(index, entry, y, which)
   end
   return index, y
 end
@@ -158,31 +213,105 @@ local function refresh()
   local mine = names()
   local net, suspects = split()
   status:SetText(statusText(#net + #suspects))
-  local y, index = STATUS_HEIGHT, 0
+  local y, index = wanted == "" and STATUS_HEIGHT or 0, 0
   for _, entry in ipairs(mine) do
     index = index + 1
     y = placeMine(index, entry, y)
   end
   index, y = section("net", net, index, y)
   index, y = section("theirs", suspects, index, y)
+  local free = others()
+  index, y = section("free", free, index, y)
   for i = index + 1, #rows do rows[i]:Hide() end
   child:SetHeight(math.max(1, y))
-  empty:SetShown(#mine == 0 and #net == 0 and #suspects == 0)
+  local none = index == 0
+  empty:SetShown(none)
+  if none then
+    empty:SetText(wanted ~= "" and string.format(L["Nobody like \"%s\", blocked or not."], wanted)
+      or L["Nobody is blocked. Shift-click the X next to a customer to block them."])
+  end
+  status:SetShown(wanted == "")
+  local all = 0
+  for _ in pairs(ns.db.global.blocked) do all = all + 1 end
+  bar.count:SetText(string.format(L["%d of %d"], #mine, all))
 end
 
-local function headerLabel(text)
-  local label = UI.Title(child, 13, C.bad)
+local function headerLabel(text, color)
+  local label = UI.Title(child, 13, color or C.bad)
   label:SetText(text)
   label:Hide()
   return label
 end
 
+local function seek(text)
+  wanted = string.gsub(text or "", "^%s*(.-)[%s%.,!%?]*$", "%1")
+  bar.hint:SetShown((text or "") == "")
+  bar.clear:SetShown((text or "") ~= "")
+  if scroll then scroll:SetVerticalScroll(0) end
+  refresh()
+end
+
+local HEARD = {
+  listen = { L["Listening..."], C.bad },
+  work = { L["Writing it down..."], C.gold },
+}
+
+local function paintBar()
+  local text = ns.Clip.Text()
+  bar.paste:SetShown(text ~= nil)
+  if text then bar.paste.label:SetText(UI.Upper(L["Paste"]) .. "  " .. UI.Colored(text, C.text)) end
+end
+
+-- Type, hold R4 and speak, or paste a name you copied.
+local function buildBar(page)
+  bar = CreateFrame("Frame", nil, page)
+  bar:SetPoint("TOPLEFT", INSET, -8)
+  bar:SetPoint("TOPRIGHT", -INSET, -8)
+  bar:SetHeight(BAR_HEIGHT - 10)
+  local field = UI.Field(bar, 330, 34)
+  field:SetPoint("LEFT")
+  field:SetTextInsets(38, 34, 0, 0)
+  bar.field = field
+  bar.mic = field:CreateTexture(nil, "OVERLAY")
+  bar.mic:SetTexture(UI.MIC)
+  bar.mic:SetSize(18, 18)
+  bar.mic:SetPoint("LEFT", 11, 0)
+  UI.Tint(bar.mic, C.dim)
+  bar.hint = UI.Label(field, 14, C.dim)
+  bar.hint:SetPoint("LEFT", 38, 0)
+  bar.hint:SetText(L["Search a name"])
+  bar.clear = UI.Close(field, function() field:SetText("") end)
+  bar.clear:SetPoint("RIGHT", -4, 0)
+  bar.paste = UI.Button(bar, "", 210, 30, C.raised, C.gold)
+  bar.paste:SetPoint("LEFT", field, "RIGHT", 10, 0)
+  bar.paste:SetScript("OnClick", function()
+    field:SetText(ns.Clip.Text() or "")
+    field:SetFocus()
+    field:HighlightText()
+  end)
+  bar.count = UI.Title(bar, 14, C.soft, "RIGHT")
+  bar.count:SetPoint("RIGHT", -6, 0)
+  field:SetScript("OnTextChanged", function(self) seek(self:GetText()) end)
+  field:SetScript("OnEscapePressed", field.ClearFocus)
+  field:SetScript("OnEnterPressed", field.ClearFocus)
+  ns.Voice.Watch(field, function(phase)
+    local heard = HEARD[phase]
+    UI.Tint(bar.mic, heard and heard[2] or field:HasFocus() and C.gold or C.dim)
+    bar.hint:SetText(heard and heard[1] or L["Search a name"])
+    UI.Color(bar.hint, heard and heard[2] or C.dim)
+  end)
+  bar.clear:Hide()
+  ns.Clip.OnCopy(paintBar)
+  paintBar()
+end
+
 local function build(page)
+  buildBar(page)
   local card = CreateFrame("Frame", nil, page)
-  card:SetPoint("TOPLEFT", INSET, -8)
+  card:SetPoint("TOPLEFT", INSET, -8 - BAR_HEIGHT)
   card:SetPoint("BOTTOMRIGHT", -INSET, 8)
   UI.Card(card)
-  local scroll = CreateFrame("ScrollFrame", nil, card)
+  scroll = CreateFrame("ScrollFrame", nil, card)
   scroll:SetPoint("TOPLEFT", 0, -2)
   scroll:SetPoint("BOTTOMRIGHT", 0, 2)
   UI.Scroll(scroll, SCROLL_STEP)
@@ -193,6 +322,7 @@ local function build(page)
   status:SetPoint("TOPLEFT", 14, -10)
   headers.net = headerLabel(L["Blocked by the network"])
   headers.theirs = headerLabel(L["Reported by other mages, they pay first"])
+  headers.free = headerLabel(L["Not blocked"], C.good)
   empty = UI.Wrapped(UI.Label(card, 14, C.dim), WIDTH - 28)
   empty:SetPoint("TOPLEFT", 14, -(STATUS_HEIGHT + 8))
   empty:SetText(L["Nobody is blocked. Shift-click the X next to a customer to block them."])

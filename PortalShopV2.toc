@@ -73,6 +73,7 @@ Domain\Flow.lua
 Domain\Stats.lua
 Domain\Version.lua
 Domain\Changelog.lua
+Domain\Similar.lua
 
 Features\Log.lua
 Features\Talk.lua
@@ -152,6 +153,7 @@ UI\Earnings\DayChart.lua
 UI\Earnings\SaleList.lua
 UI\Earnings\Window.lua
 UI\LogWindow.lua
+UI\Clip.lua
 UI\Blocked.lua
 UI\Broker.lua
 UI\Setup.lua

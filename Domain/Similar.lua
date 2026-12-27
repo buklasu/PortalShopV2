@@ -1,0 +1,55 @@
+local _, ns = ...
+
+-- Finds a name from a part of it, from a typo, or from what dictation heard:
+-- "hoiks mac dead" is Hoix Mcdead. Pure text, nothing of the game.
+local Similar = {}
+ns.Similar = Similar
+
+local SOUNDS = { { "ph", "f" }, { "ck", "k" }, { "x", "ks" }, { "qu", "kw" }, { "c", "k" }, { "q", "k" }, { "y", "i" }, { "w", "v" }, { "z", "s" } }
+
+local function letters(text)
+  return (string.gsub(string.lower(text), "[%s%p%d]", ""))
+end
+
+local function sound(text)
+  text = letters(text)
+  for _, pair in ipairs(SOUNDS) do text = string.gsub(text, pair[1], pair[2]) end
+  return (string.gsub(text, "(.)%1+", "%1"))
+end
+
+-- The fewest changes that turn a into some start of b, or all of it.
+local function changes(a, b, whole)
+  local row = {}
+  for j = 0, #b do row[j] = j end
+  for i = 1, #a do
+    local corner = row[0]
+    row[0] = i
+    for j = 1, #b do
+      local kept = row[j]
+      local same = string.byte(a, i) == string.byte(b, j) and 0 or 1
+      row[j] = math.min(kept + 1, row[j - 1] + 1, corner + same)
+      corner = kept
+    end
+  end
+  if whole then return row[#b] end
+  local best = row[0]
+  for j = 1, #b do best = math.min(best, row[j]) end
+  return best
+end
+
+-- 0 is a hit as written, more is further off, nil is someone else.
+function Similar.Score(wanted, name)
+  local a, b = letters(wanted), letters(name)
+  if a == "" then return 0 end
+  local at = string.find(b, a, 1, true)
+  if at then return at == 1 and 0 or 0.5 end
+  a = sound(wanted)
+  if #a < 3 then return nil end
+  local best
+  local first, last = string.match(name, "^(%S+)%s+(.+)$")
+  for _, part in ipairs({ name, last or name, first or name }) do
+    local off = changes(a, sound(part), false)
+    best = best and math.min(best, off) or off
+  end
+  return best <= math.floor(#a * 0.28 + 0.4) and 1 + best or nil
+end
