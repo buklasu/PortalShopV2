@@ -40,6 +40,7 @@ local ROW_ICON = 24
 local STATUS_BAR = 3
 local BADGE = 14
 local NAME_WIDTH = 170
+MainWindow.NAME_WIDTH = NAME_WIDTH
 local REGULAR_DOT = 6
 local ORDER_RESEND = 10
 local STACKS = { water = L["%dx water"], food = L["%dx food"] }
@@ -67,7 +68,7 @@ local stripHeight = SEG_HEIGHT
 local BUTTON_ROW = 32
 local function shrink()
   WIDTH, PAD, INNER = 300, 10, 280
-  HERO_TOP, HERO_HEIGHT = 46, 72
+  HERO_TOP, HERO_HEIGHT = 46, 84
   STRIP_BASE = HERO_TOP + HERO_HEIGHT + 8
   CARD_GAP, ROWS, MIN_ROWS = 4, 5, 5
   SEG_HEIGHT, SEG_ICON, stripHeight = 30, 20, 30
@@ -632,7 +633,9 @@ local function showRow(row, customer, y)
   row.status:SetText(text)
   UI.Color(row.status, color)
   UI.Paint(row.bar, color)
-  showSub(row, subText(customer))
+  local about, tone = subText(customer)
+  row.plainSub = tone == C.faint or tone == C.dim
+  showSub(row, about, tone)
   showPay(row, customer)
   local nameEnd = math.min(row.name:GetStringWidth() or 0, NAME_WIDTH)
   local regular = ns.Regulars.IsRegular(ns.Regulars:Visits(customer.key) + 1)
@@ -669,6 +672,7 @@ local function showOrder(row, order, y)
   end
   UI.Color(row.status, C.soft)
   UI.Paint(row.bar, C.gold)
+  row.plainSub = true
   showSub(row, L["Food and water"], C.faint)
   row.pay:Hide()
   row.badge:Hide()
@@ -971,7 +975,6 @@ function MainWindow:Toggle()
 end
 
 function MainWindow.Rows() return rows end
-function MainWindow.List() return list end
 function MainWindow:Frame()
   return frame
 end
@@ -1427,12 +1430,11 @@ local function build()
   UI.Window(frame)
   buildHeader()
   ns.CastButton:Build(frame, INNER, HERO_HEIGHT):SetPoint("TOPLEFT", PAD, -HERO_TOP)
+  -- The wheel on the left, the radar on the right, the words in between.
+  ns.Radar.Build(frame, ns.CastButton.ROUND):SetPoint("CENTER", frame, "TOPRIGHT", -PAD - ns.CastButton.ROUND / 2,
+    -HERO_TOP - HERO_HEIGHT / 2)
   local mine = ns.Teleports.Build(frame, ns.small and 20 or 24)
-  if ns.small then
-    mine:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -PAD - 3, -HERO_TOP - HERO_HEIGHT + 2)
-  else
-    mine:SetPoint("TOPLEFT", PAD + 121, -HERO_TOP - HERO_HEIGHT + 25)
-  end
+  mine:SetPoint("BOTTOM", frame, "TOP", 0, -HERO_TOP - HERO_HEIGHT + 1)
   ns.ManaBar.Build(frame, INNER):SetPoint("TOPLEFT", PAD, -STRIP_BASE)
   buildStrip()
   buildList()

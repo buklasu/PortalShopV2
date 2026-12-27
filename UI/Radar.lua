@@ -4,8 +4,10 @@ local L = ns.L
 local UI = ns.UI
 local C = UI.C
 
--- Where the people of your party are: how far, which way, and if they come.
--- The game tells an addon the place of party members outside of dungeons.
+-- Where the people of your party are: how far, which way, and if they come. A
+-- round radar opposite the wheel, and an arrow with the metres in every row.
+-- Up is where you look. The game tells an addon the place of party members in
+-- the open world only; in a dungeon the radar stays empty.
 
 local Radar = {}
 ns.Radar = Radar
@@ -14,14 +16,18 @@ local M = ns.MEDIA .. "media\\"
 local METRE = 0.9144
 local HERE = 9               -- metres: close enough to trade
 local PACE = 0.8             -- metres a second that count as walking
-local RANGE = 60
+local RANGE = 60             -- metres to the rim; whoever is further stands on it
+local LOOKS_EVERY = 0.1
+local FAR = 300
 
 local sin, cos, floor, max, min, abs = math.sin, math.cos, math.floor, math.max, math.min, math.abs
 local atan2 = math.atan2 or math.atan
 local now = 0
 local track = {}
 local people = {}
-local views = {}
+local disc
+local parts = {}
+local places = {}
 
 local function facing()
   if not GetPlayerFacing then return 0 end
@@ -34,35 +40,76 @@ local LOOK = {
   coming = { C.gold, L["coming"] },
   stands = { C.soft, L["stands"] },
   leaving = { { 1, 0.55, 0.35 }, L["going away"] },
-  far = { C.bad, nil },
+  far = { C.bad },
+  hidden = { C.dim },
 }
+
+local TRADING = { 0.45, 0.78, 1 }
+local OPENING = { 0.78, 0.6, 1 }
+
+local function placeOf(key, unit)
+  local seen = places[key]
+  if not seen or now - seen.at > 2 then
+    local _, city = ns.CityOf(unit)
+    seen = { at = now, city = city }
+    places[key] = seen
+  end
+  return seen.city
+end
+
+-- How fast the way to them gets shorter, over about a second.
+local function paceOf(key, metres)
+  local old = track[key]
+  if not old then
+    track[key] = { metres = metres, at = now, pace = 0 }
+    return 0
+  end
+  if now - old.at >= 0.4 then
+    old.pace = old.pace * 0.5 + (metres - old.metres) / (now - old.at) * 0.5
+    old.metres, old.at = metres, now
+  end
+  return old.pace
+end
+
+local function look(unit, me, turn)
+  local name = ns.UnitFullName(unit)
+  if not name then return nil end
+  local key = ns.Key(name)
+  local one = { key = key, name = name, state = "far" }
+  local spot = ns.Position(unit)
+  if not me or not spot and ns.CanSee(unit) then
+    one.state = "hidden"
+    return one
+  end
+  if spot and spot.map == me.map then
+    local north, east = spot.y - me.y, me.x - spot.x
+    local metres = math.sqrt(north * north + east * east) * METRE
+    if metres <= FAR then
+      local pace = paceOf(key, metres)
+      one.metres, one.angle = metres, atan2(east, north) + turn
+      one.state = metres <= HERE and "here" or pace < -PACE and "coming" or pace > PACE and "leaving" or "stands"
+      return one
+    end
+  end
+  track[key] = nil
+  one.place = placeOf(key, unit)
+  return one
+end
+
+local function trading(one)
+  local trade = ns.Trade:Current()
+  return trade ~= nil and trade.name ~= nil and ns.Key(trade.name) == one.key
+end
 
 local function measure()
   wipe(people)
+  local units = ns.GroupUnits()
+  if #units == 0 then return end
   local me, turn = ns.Position("player"), facing()
-  for _, unit in ipairs(ns.GroupUnits()) do
-    local name = ns.UnitFullName(unit)
-    if name then
-      local key = ns.Key(name)
-      local one = { key = key, name = name, unit = unit }
-      local spot = ns.Position(unit)
-      if me and spot and spot.map == me.map then
-        local north, east = spot.y - me.y, -(spot.x - me.x)
-        one.metres = math.sqrt(north * north + east * east) * METRE
-        one.angle = atan2(east, north) + turn
-        local old = track[key] or { metres = one.metres, at = now, pace = 0 }
-        if now - old.at >= 0.4 then
-          old.pace = old.pace * 0.5 + (one.metres - old.metres) / (now - old.at) * 0.5
-          old.metres, old.at = one.metres, now
-        end
-        track[key] = old
-        one.state = one.metres <= HERE and "here" or old.pace < -PACE and "coming" or old.pace > PACE and "leaving" or "stands"
-      end
-      if not one.metres or one.metres > 300 then
-        one.state = "far"
-        local _, city = ns.CityOf(unit)
-        one.place = city
-      end
+  for _, unit in ipairs(units) do
+    local one = look(unit, me, turn)
+    if one then
+      one.trading = trading(one)
       people[#people + 1] = one
     end
   end
@@ -70,11 +117,7 @@ local function measure()
 end
 
 local function distance(one)
-  return one.state ~= "far" and string.format("%d m", floor(one.metres + 0.5)) or "-"
-end
-
-local function word(one)
-  return one.state == "far" and (one.place or L["another zone"]) or LOOK[one.state][2]
+  return string.format("%d m", floor(one.metres + 0.5))
 end
 
 local function find(key)
@@ -82,7 +125,19 @@ local function find(key)
 end
 
 local function tint(one)
-  return LOOK[one.state][1]
+  return one.trading and TRADING or LOOK[one.state][1]
+end
+
+-- What they do and where their deal stands, in a word or two, and its color.
+local function word(one, customer)
+  local move, color = LOOK[one.state][2] or one.place or L["another zone"], LOOK[one.state][1]
+  if one.trading then return L["trading"], TRADING end
+  if not customer then return move, color end
+  if customer.status == "ported" then return L["got portal"], OPENING end
+  if customer.status ~= "paid" then return move, color end
+  if customer.dest and ns.CastButton.Opening(customer.dest) then return L["casting portal"], OPENING end
+  if one.state == "here" or one.state == "stands" then return L["paid, waiting"], C.good end
+  return string.format(L["paid, %s"], move), color
 end
 
 local function texture(parent, file, size, layer, sub, add)
@@ -94,258 +149,157 @@ local function texture(parent, file, size, layer, sub, add)
   return t
 end
 
--- A round radar of this size. metal: with the bronze ring. words: names and metres by the dots.
-local function newDisc(parent, size, metal, words, strength, level)
-  local disc = CreateFrame("Frame", nil, parent)
-  disc:SetFrameLevel(parent:GetFrameLevel() + (level or 1))
+local DOTS = 4
+local LINE = 11              -- the least room between two names
+
+-- As big as the wheel, on the other side.
+function Radar.Build(parent, size)
+  disc = CreateFrame("Frame", nil, parent)
   disc:SetSize(size, size)
-  strength = strength or 1
-  local back = texture(disc, UI.ROUND, size, "BACKGROUND")
-  UI.Tint(back, { 0.03, 0.09, 0.07 }, 0.9 * strength)
-  local grid = texture(disc, M .. "radar", size, "BORDER")
-  UI.Tint(grid, { 0.35, 0.85, 0.55 }, 0.5 * strength)
-  local sweep = texture(disc, M .. "sweep", size, "BORDER", 1, true)
-  UI.Tint(sweep, { 0.3, 0.95, 0.55 }, 0.55 * strength)
-  if metal then texture(disc, M .. "bronzering", size * 1.52, "OVERLAY", 1) end
-  local mine = texture(disc, M .. "pointer", max(11, size * 0.11), "ARTWORK", 2)
-  UI.Tint(mine, C.white)
-  local dots = {}
-  local top = CreateFrame("Frame", nil, disc)
-  top:SetAllPoints()
-  top:SetFrameLevel(disc:GetFrameLevel() + 2)
-  for i = 1, 4 do
-    local dot = { glow = texture(top, UI.GLOW, max(16, size * 0.2), "ARTWORK", 1, true), rim = texture(top, UI.ROUND, max(9, size * 0.075) + 3, "ARTWORK", 2),
-      core = texture(top, UI.ROUND, max(9, size * 0.075), "ARTWORK", 3) }
+  disc.size = size
+  UI.Tint(texture(disc, UI.ROUND, size, "BACKGROUND"), { 0.03, 0.09, 0.07 }, 0.9)
+  UI.Tint(texture(disc, M .. "radar", size, "BORDER"), { 0.35, 0.85, 0.55 }, 0.55)
+  disc.sweep = texture(disc, M .. "sweep", size, "BORDER", 1, true)
+  UI.Tint(disc.sweep, { 0.3, 0.95, 0.55 }, 0.5)
+  UI.Tint(texture(disc, M .. "pointer", 11, "ARTWORK", 2), C.white)
+  disc.dots = {}
+  for i = 1, DOTS do
+    local dot = { glow = texture(disc, UI.GLOW, 22, "ARTWORK", 3, true), rim = texture(disc, UI.ROUND, 11, "ARTWORK", 4),
+      core = texture(disc, UI.ROUND, 8, "ARTWORK", 5), text = UI.Title(disc, ns.small and 10 or 11, C.text) }
     UI.Tint(dot.rim, { 0.02, 0.03, 0.02 })
-    if words then
-      dot.text = UI.Title(top, words, C.text)
-      dot.text:SetShadowOffset(1, -1)
-    end
-    dots[i] = dot
-  end
-  function disc.Update()
-    sweep:SetRotation(-now * 1.9)
-    for i, dot in ipairs(dots) do
-      local one = people[i]
-      local on = one ~= nil and one.metres ~= nil and one.state ~= "far"
-      for _, part in pairs(dot) do part:SetShown(on) end
-      if on then
-        local share = min(1, one.metres / RANGE)
-        local far = share ^ 0.8 * size * (metal and 0.43 or 0.46)
-        local x, y = sin(one.angle) * far, cos(one.angle) * far
-        local color = tint(one)
-        dot.core:SetPoint("CENTER", x, y)
-        dot.rim:SetPoint("CENTER", x, y)
-        dot.glow:SetPoint("CENTER", x, y)
-        UI.Tint(dot.core, color)
-        UI.Tint(dot.glow, color, one.state == "coming" and 0.55 + 0.4 * sin(now * 6) or 0.4)
-        if dot.text then
-          dot.text:ClearAllPoints()
-          if abs(x) < size * 0.15 and abs(y) < size * 0.15 then
-            dot.text:SetPoint("TOP", top, "CENTER", 0, y - 8)
-          else
-            local left = x > size * 0.12
-            dot.text:SetPoint(left and "RIGHT" or "LEFT", top, "CENTER", x + (left and -8 or 8), y)
-          end
-          dot.text:SetText((ns.Templates.FirstName(one.name)) .. " " .. UI.Colored(distance(one), color))
-        end
-      end
-    end
+    dot.text:SetShadowOffset(1, -1)
+    for _, part in pairs(dot) do part:Hide() end
+    disc.dots[i] = dot
   end
   return disc
 end
 
--- 1. In the customers' own rows: an arrow that way, the metres, and what they do.
-local function rowsView()
-  local parts = {}
-  return function()
-    for i, row in ipairs(ns.MainWindow.Rows()) do
-      local part = parts[i]
-      if not part then
-        part = CreateFrame("Frame", nil, row)
-        part:SetSize(62, 24)
-        part:SetPoint("LEFT", row, "LEFT", ns.small and 160 or 178, ns.small and -3 or 0)
-        part.arrow = part:CreateTexture(nil, "ARTWORK")
-        part.arrow:SetTexture(M .. "pointer")
-        part.arrow:SetSize(17, 17)
-        part.arrow:SetPoint("LEFT")
-        part.text = UI.Title(part, 15, C.text)
-        part.text:SetPoint("LEFT", 20, 0)
-        parts[i] = part
+local function showDot(dot, on)
+  if dot.on == on then return end
+  dot.on = on
+  for _, name in ipairs({ "glow", "rim", "core", "text" }) do dot[name]:SetShown(on) end
+end
+
+-- The dots glide to where people are, and no name stands on another.
+local labels = {}
+local function drawDisc(elapsed)
+  if ns.db.profile.gateMotion ~= false then disc.sweep:SetRotation(-now * 1.9) end
+  wipe(labels)
+  local size, glide = disc.size, min(1, elapsed * 9)
+  for i, dot in ipairs(disc.dots) do
+    local one = people[i]
+    local on = one ~= nil and one.metres ~= nil
+    showDot(dot, on)
+    if not on then dot.key = nil else
+      local far = min(1, one.metres / RANGE) ^ 0.8 * size * 0.46
+      local x, y = sin(one.angle) * far, cos(one.angle) * far
+      if dot.key ~= one.key then dot.key, dot.x, dot.y = one.key, x, y end
+      dot.x, dot.y = dot.x + (x - dot.x) * glide, dot.y + (y - dot.y) * glide
+      local color = tint(one)
+      for _, part in ipairs({ dot.glow, dot.rim, dot.core }) do part:SetPoint("CENTER", dot.x, dot.y) end
+      UI.Tint(dot.core, color)
+      UI.Tint(dot.glow, color, one.state == "coming" and 0.55 + 0.4 * sin(now * 6) or 0.4)
+      local text = ns.Templates.FirstName(one.name) .. " " .. UI.Colored(distance(one), color)
+      if text ~= dot.said then
+        dot.said = text
+        dot.text:SetText(text)
       end
-      local one = row:IsShown() and row.customer and find(row.customer.key)
-      part:SetShown(one ~= nil and one ~= false)
-      if one then
-        local color = tint(one)
-        part.arrow:SetShown(one.state ~= "far")
-        if one.angle then part.arrow:SetRotation(-one.angle) end
-        UI.Tint(part.arrow, color)
-        part.text:SetText(distance(one))
-        UI.Color(part.text, color)
-        row.sub:SetText(UI.Upper(word(one)))
-        UI.Color(row.sub, color)
-        if ns.small then part.text:SetFont(UI.TITLE_FONT, 18, "") part.arrow:SetSize(20, 20) part.text:SetPoint("LEFT", 24, 0) end
-      end
+      labels[#labels + 1] = dot
     end
   end
+  table.sort(labels, function(a, b) return a.y > b.y end)
+  local last
+  for _, dot in ipairs(labels) do
+    local y = dot.y
+    local wide = dot.text:GetStringWidth() or 40
+    local half = size * 0.5
+    -- Beside the dot where the round has room, otherwise under it.
+    local x
+    if dot.x + 7 + wide <= half + 2 then x = dot.x + 7
+    elseif dot.x - 7 - wide >= -half then x = dot.x - 7 - wide
+    else x, y = max(-half, min(half - wide, dot.x - wide / 2)), y - LINE end
+    if last and last - y < LINE then y = last - LINE end
+    last = y
+    dot.text:ClearAllPoints()
+    dot.text:SetPoint("LEFT", disc, "CENTER", x, y)
+  end
 end
 
--- 2. In the empty part under the list, with everyone named next to it.
-local function backView()
-  local list = ns.MainWindow.List()
-  local disc = newDisc(list, 122, false, nil, 0.9)
-  local lines = {}
-  for i = 1, 4 do
-    local line = CreateFrame("Frame", nil, disc)
-    line:SetSize(190, 24)
-    line:SetPoint("TOPLEFT", disc, "TOPRIGHT", 16, -10 - (i - 1) * 27)
-    line.dot = texture(line, UI.ROUND, 9)
-    line.dot:ClearAllPoints()
-    line.dot:SetPoint("LEFT")
-    line.name = UI.Title(line, 14, C.text)
-    line.name:SetPoint("LEFT", 16, 0)
-    line.far = UI.Title(line, 14, C.text, "RIGHT")
-    line.far:SetPoint("RIGHT", 0, 0)
-    lines[i] = line
+local function newPart(row)
+  local part = CreateFrame("Frame", nil, row)
+  local small = ns.small
+  part:SetSize(62, 24)
+  part.arrow = part:CreateTexture(nil, "ARTWORK")
+  part.arrow:SetTexture(M .. "pointer")
+  part.arrow:SetSize(small and 20 or 17, small and 20 or 17)
+  part.arrow:SetPoint("LEFT")
+  part.text = UI.Title(part, small and 18 or 15, C.text)
+  part.text:SetPoint("LEFT", small and 24 or 20, 0)
+  if small then
+    part.word = UI.Title(part, 11, C.text)
+    part.word:SetPoint("TOPLEFT", part, "BOTTOMLEFT", 1, 3)
   end
-  return function()
-    disc:ClearAllPoints()
-    disc:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 8, 4)
-    disc.Update()
-    for i, line in ipairs(lines) do
-      local one = people[i]
-      line:SetShown(one ~= nil)
-      if one then
-        line.name:SetText(ns.Templates.FirstName(one.name))
-        line.far:SetText(distance(one) .. "  " .. word(one))
-        UI.Tint(line.dot, tint(one))
-        UI.Color(line.far, tint(one))
-      end
+  return part
+end
+
+-- In a customer's row: the arrow that way, the metres, and under the name what
+-- they do, unless something about them has to be read there.
+function Radar.Row(row)
+  local who = row:IsShown() and (row.customer or row.order)
+  local one = who and find(who.key)
+  local part = parts[row]
+  if not one or one.state == "hidden" then
+    if part and part:IsShown() then
+      part:Hide()
+      if not ns.small then row.name:SetWidth(ns.MainWindow.NAME_WIDTH) end
     end
+    return
   end
-end
-
--- 3. A small one by the big wheel, over your key.
-local function sideView()
-  local button = ns.CastButton.Frame()
-  local disc = newDisc(button, 60, true, nil, 1, 6)
-  disc:SetPoint("RIGHT", -10, 12)
-  local text = UI.Title(disc, 13, C.text, "RIGHT")
-  text:SetPoint("RIGHT", button.keyFrame, "LEFT", -7, 0)
-  return function()
-    button.keyFrame:ClearAllPoints()
-    button.keyFrame:SetPoint("BOTTOMRIGHT", -6, -2)
-    disc.Update()
-    local one = people[1]
-    text:SetText(one and distance(one) or "")
-    if one then UI.Color(text, tint(one)) end
+  if not part then
+    part = newPart(row)
+    parts[row] = part
   end
-end
-
--- 4. Round the big wheel itself: a mark on the bronze for everyone, the nearest on the plate.
-local function wheelView()
-  local button = ns.CastButton.Frame()
-  local ring = ns.CastButton.Wheel()
-  local size = ring:GetWidth()
-  local top = CreateFrame("Frame", nil, button)
-  top:SetAllPoints(ring)
-  top:SetFrameLevel(ring:GetFrameLevel() + 4)
-  local marks = {}
-  for i = 1, 4 do
-    local mark = { glow = texture(top, UI.GLOW, 34, "ARTWORK", 1, true), arrow = texture(top, M .. "pointer", 21, "ARTWORK", 2), text = UI.Title(top, 12, C.text, "CENTER") }
-    mark.text:SetShadowOffset(1, -1)
-    marks[i] = mark
+  local color = tint(one)
+  if ns.small then
+    part:SetPoint("LEFT", row, "LEFT", 158, 6)
+  else
+    -- Clear of what they owe, however long that is.
+    local taken = min(130, row.status:GetStringWidth() or 0)
+    local x = min(182, row:GetWidth() - 30 - taken - 72)
+    part:SetPoint("LEFT", row, "LEFT", x, 0)
+    row.name:SetWidth(x - 46)
   end
-  return function()
-    for i, mark in ipairs(marks) do
-      local one = people[i]
-      local on = one ~= nil and one.metres ~= nil and one.state ~= "far"
-      for _, part in pairs(mark) do part:SetShown(on) end
-      if on then
-        local color = tint(one)
-        local x, y = sin(one.angle), cos(one.angle)
-        local far = size * 0.47
-        mark.arrow:SetPoint("CENTER", x * far, y * far)
-        mark.arrow:SetRotation(-one.angle)
-        mark.glow:SetPoint("CENTER", x * far, y * far)
-        mark.text:SetPoint("CENTER", x * size * 0.29, y * size * 0.29)
-        mark.text:SetText(floor(one.metres + 0.5))
-        UI.Tint(mark.arrow, color)
-        UI.Tint(mark.glow, color, 0.7)
-        UI.Color(mark.text, C.white)
-      end
-    end
+  part.arrow:SetShown(one.metres ~= nil)
+  if one.metres then
+    part.arrow:SetRotation(-one.angle)
+    UI.Tint(part.arrow, color)
+    part.text:SetText(distance(one))
+  else
+    part.text:SetText("")
   end
-end
-
--- 5. A road under the mana: they come from the right, you stand at its left end.
-local function roadView()
-  local frame = ns.MainWindow:Frame()
-  local road = CreateFrame("Frame", nil, frame)
-  local wide = ns.ManaBar.Frame():GetWidth()
-  road:SetSize(wide, 30)
-  road:SetPoint("TOPLEFT", ns.ManaBar.Frame(), "BOTTOMLEFT", 0, 2)
-  local line = road:CreateTexture(nil, "BORDER")
-  line:SetPoint("LEFT", 12, -5)
-  line:SetSize(wide - 24, 3)
-  UI.Paint(line, { 0.62, 0.42, 0.24 }, 0.9)
-  local near = road:CreateTexture(nil, "BORDER", nil, 1)
-  near:SetPoint("LEFT", 12, -5)
-  near:SetSize((wide - 40) * (HERE / RANGE) ^ 0.7 + 8, 3)
-  UI.Paint(near, C.good)
-  local me = road:CreateTexture(nil, "ARTWORK")
-  me:SetTexture(M .. "emblem")
-  me:SetSize(24, 24)
-  me:SetPoint("CENTER", road, "LEFT", 10, -5)
-  local ones = {}
-  for i = 1, 4 do
-    local one = { rim = texture(road, UI.ROUND, 18, "ARTWORK", 1), icon = UI.CircleIcon(road, 15, "OVERLAY"), text = UI.Title(road, 11, C.text, "CENTER") }
-    ones[i] = one
+  UI.Color(part.text, color)
+  part:Show()
+  local said, tone = word(one, row.customer)
+  if part.word then
+    part.word:SetText(UI.Upper(said))
+    UI.Color(part.word, tone)
+  elseif row.plainSub or one.trading then
+    row.sub:SetText(UI.Upper(said))
+    UI.Color(row.sub, tone)
   end
-  return function()
-    for i, view in ipairs(ones) do
-      local one = people[i]
-      local on = one ~= nil and one.metres ~= nil and one.state ~= "far"
-      for _, part in pairs(view) do part:SetShown(on) end
-      if on then
-        local x = 22 + (wide - 44) * min(1, one.metres / RANGE) ^ 0.7
-        local customer = ns.Customers:Find(one.key)
-        local portal = customer and ns.Portals:Get(customer.dest)
-        view.icon:SetTexture(portal and ns.CityIcon(portal) or UI.UNKNOWN_ICON)
-        view.rim:ClearAllPoints()
-        view.icon:ClearAllPoints()
-        view.text:ClearAllPoints()
-        view.rim:SetPoint("CENTER", road, "LEFT", x, -5)
-        view.icon:SetPoint("CENTER", road, "LEFT", x, -5)
-        view.text:SetPoint("BOTTOM", road, "LEFT", x, 5)
-        UI.Tint(view.rim, tint(one))
-        view.text:SetText(distance(one))
-        UI.Color(view.text, tint(one))
-      end
-    end
-  end
-end
-
--- 6. Its own round window, that goes wherever you drag it.
-local function ownView()
-  local disc = newDisc(ns.MainWindow:Frame(), 128, true, 11)
-  disc:SetPoint("CENTER", ns.MainWindow:Frame(), "TOPLEFT", ns.small and -84 or -92, ns.small and -96 or -112)
-  return disc.Update
-end
-
-local STYLES = { rows = rowsView, back = backView, side = sideView, wheel = wheelView, road = roadView, own = ownView }
-
-function Radar.People() return people end
-
-function Radar.Use(style)
-  for name in string.gmatch(style, "%a+") do views[#views + 1] = STYLES[name]() end
 end
 
 local ticker = CreateFrame("Frame")
 Radar.ticker = ticker
+local wait = 0
 ticker:SetScript("OnUpdate", function(_, elapsed)
+  if not (disc and disc:IsVisible()) then return end
   now = now + elapsed
-  if #views == 0 then return end
-  measure()
-  for _, view in ipairs(views) do view() end
+  wait = wait - elapsed
+  if wait <= 0 then
+    wait = LOOKS_EVERY
+    measure()
+    for _, row in ipairs(ns.MainWindow.Rows()) do Radar.Row(row) end
+  end
+  drawDisc(elapsed)
 end)

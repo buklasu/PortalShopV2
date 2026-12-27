@@ -10,6 +10,7 @@ ns.CastButton = CastButton
 
 local RING_SIZE = 104
 local RING_LEFT = 0
+CastButton.ROUND = 104      -- the wheel, and the radar opposite it
 local TRACK_ALPHA = 0.08
 local DOTS_ALPHA = 0.3
 local SPIN_TIME = 24
@@ -18,9 +19,6 @@ local GLOW_ALPHA = 0.35
 local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
   "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_SUCCEEDED" }
 local ICON_SIZE = 60
-local TEXT_GAP = 14
-local KEY_ROOM = 50
-local NO_KEY_ROOM = 8
 local CAST_NAME = "PortalShopV2CastButton"
 local MARK_NAME = "PortalShopV2MarkButton"
 local MARK_MACRO = "/tm [@player] "
@@ -416,16 +414,15 @@ local function buildRing()
   ring:SetScript("OnEvent", onCastEvent)
 end
 
-function CastButton.Frame() return button end
-function CastButton.Wheel() return ring end
-
 function CastButton:Build(parent, width, height)
   owner = parent
   if ns.small then
-    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 42, 8, 46
+    RING_SIZE, GLOW_SIZE, ICON_SIZE = 78, 102, 47
+    CastButton.ROUND = 80
   end
   button = CreateFrame("Button", CAST_NAME, parent, "SecureActionButtonTemplate")
-  button:SetSize(width, height)
+  -- The radar has the right end: a click there is not a click on the wheel.
+  button:SetSize(width - CastButton.ROUND, height)
   button:RegisterForClicks("AnyUp", "AnyDown")
   button:HookScript("PostClick", function(self, _, down)
     if self:GetAttribute("type") ~= "macro" then return end
@@ -433,24 +430,26 @@ function CastButton:Build(parent, width, height)
   end)
   buildRing()
   button.icon = ns.Gate.Build(button, ring, RING_SIZE, ICON_SIZE, ring.metal)
-  button.kind = UI.Title(button, 11, C.dim)
-  button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.small and -5 or -16)
-  button.title = UI.Title(button, ns.small and 22 or 24, C.text)
-  button.title:SetPoint("TOPLEFT", button.kind, "BOTTOMLEFT", 0, -3)
-  button.sub = UI.Label(button, ns.small and 16 or 13, C.soft)
-  button.sub:SetPoint("TOPLEFT", button.title, "BOTTOMLEFT", 0, -4)
-  local key = CreateFrame("Frame", nil, button)
-  key:SetSize(30, 26)
-  key:SetPoint("RIGHT", -6, ns.small and 9 or 0)
-  button.key = key:CreateTexture(nil, "BACKGROUND")
-  button.key:SetAllPoints()
-  button.keyText = UI.Title(key, 14, C.text, "CENTER")
-  button.keyText:SetPoint("CENTER", 0, 0)
-  button.keyFrame = key
+  -- The words stand in the middle, between the two rounds.
+  local small = ns.small
+  local room = width - CastButton.ROUND * 2 - (small and 8 or 12)
+  local words = CreateFrame("Frame", nil, button)
+  words:SetSize(room, height)
+  words:SetPoint("LEFT", CastButton.ROUND + (small and 4 or 6), 0)
+  button.room = room
+  button.kind = UI.Title(words, 11, C.dim, "CENTER")
+  button.title = UI.Title(words, small and 21 or 24, C.text, "CENTER")
+  button.title:SetPoint("TOP", button.kind, "BOTTOM", 0, small and -1 or -2)
+  button.sub = UI.Label(words, small and 14 or 13, C.soft, nil, "CENTER")
+  button.sub:SetPoint("TOP", button.title, "BOTTOM", 0, small and -2 or -3)
+  button.sub:SetWidth(room)
+  if not small then
+    button.sub:SetWordWrap(true)
+    if button.sub.SetMaxLines then button.sub:SetMaxLines(2) end
+  end
   local over = button:CreateTexture(nil, "HIGHLIGHT")
   over:SetAllPoints()
   UI.Paint(over, C.white, 0.03)
-  button.textRoom = width - RING_LEFT - RING_SIZE - TEXT_GAP
   markButton = buildMarkButton()
   return button
 end
@@ -503,6 +502,20 @@ local function idleLine()
 end
 
 -- gate: "shut" or "slit" when there is nothing to press, otherwise the icon shows.
+-- As big as it fits between the wheel and the radar.
+local function fitTitle(text)
+  if text == button.said then return end
+  button.said = text
+  local size = ns.small and 21 or 24
+  button.title:SetWidth(0)
+  repeat
+    button.title:SetFont(UI.TITLE_FONT, size, "")
+    button.title:SetText(text)
+    size = size - 1
+  until size < 14 or (button.title:GetStringWidth() or 0) <= button.room
+  button.title:SetWidth(button.room)
+end
+
 local function look(icon, title, sub, tint, kind, gate)
   local faded = tint == nil
   castSpell, casting, castKind = nil, nil, nil
@@ -514,7 +527,7 @@ local function look(icon, title, sub, tint, kind, gate)
   -- Behind the closing blades the last city stays, not some other one.
   if gate ~= "slit" or not button.icon:GetTexture() then button.icon:SetTexture(icon or UI.UNKNOWN_ICON) end
   button.icon:SetDesaturated(faded)
-  button.title:SetText(title)
+  fitTitle(title)
   button.sub:SetText(sub)
   button.kind:SetText(UI.Upper(kind or ""))
   restKind = kind
@@ -522,10 +535,8 @@ local function look(icon, title, sub, tint, kind, gate)
   ringTint = tint
   stopSwipe()
   paintRing()
-  UI.Paint(button.key, faded and C.raised or tint)
   UI.Color(button.title, faded and C.soft or C.text)
   UI.Color(button.sub, faded and C.dim or C.soft)
-  UI.Color(button.keyText, faded and C.dim or C.ground)
 end
 
 local function showPortal(portal)
@@ -721,20 +732,18 @@ local function showIdle()
   end
 end
 
+-- Is the portal to that city being cast just now.
+function CastButton.Opening(dest)
+  if not casting or castKind ~= "portal" then return false end
+  local portal = ns.Portals:Get(dest)
+  return portal ~= nil and portal.spellName == castSpell
+end
+
 function CastButton:Refresh()
   if not button then return end
-  local key = ns.db.profile.castKey
-  button.keyFrame:SetShown(key ~= "" and (ns.Session:IsOpen() or ns.Demo:Active()))
-  button.keyText:SetText(UI.KeyText(key))
-  button.keyFrame:SetWidth(math.max(30, math.ceil(button.keyText:GetStringWidth() or 0) + 12))
-  local room = button.textRoom - (key ~= "" and KEY_ROOM - 30 + button.keyFrame:GetWidth() or NO_KEY_ROOM)
-  button.title:SetWidth(room)
-  -- The words move up a little where your teleports stand under them.
-  if not ns.small then
-    button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.Teleports.Width() > 0 and -7 or -16)
-  end
-  -- In the small view your teleports stand at the end of this line.
-  button.sub:SetWidth(ns.small and math.min(room, button.textRoom - ns.Teleports.Width()) or room)
+  -- With your teleports under them the words begin at the top.
+  local crowded = ns.Teleports.Width() > 0
+  button.kind:SetPoint("TOP", 0, crowded and (ns.small and -1 or -4) or ns.small and -14 or -20)
   local portal = Customers:Next()
   local urgent = not portal and conjureNeed(true)
   local away, way, hop

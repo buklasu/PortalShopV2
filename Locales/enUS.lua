@@ -1603,3 +1603,8 @@ L["Four seconds without the D-pad and it leaves the window, so A cannot press an
 L["coming"] = true
 L["stands"] = true
 L["going away"] = true
+L["trading"] = true
+L["got portal"] = true
+L["casting portal"] = true
+L["paid, waiting"] = true
+L["paid, %s"] = true
