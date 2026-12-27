@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: |cff73b8ffPortalShop|r |cffffd100BukLasu|r
+## Title: |cffffd100Taxi Portal|r |cff73b8ffBukLasu|r
 ## Notes: Sells your portals for you. Answers whispers, invites, checks the gold and puts the right portal on one key. /pshop2
 ## Version: v4.14.1
 ## Author: Streambliss
@@ -121,6 +121,7 @@ UI\Theme.lua
 UI\Widgets.lua
 UI\Classic.lua
 UI\Secure.lua
+UI\Gate.lua
 UI\CastButton.lua
 UI\ManaBar.lua
 UI\TradeBox.lua

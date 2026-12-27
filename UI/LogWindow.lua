@@ -15,7 +15,7 @@ local box, empty
 local content = ""
 
 local function header()
-  return string.format(L["PortalShop %s, %s, in %s"], ns.AddonVersion(), date("%Y-%m-%d"), ns.Portals:Where())
+  return string.format(L["Taxi Portal %s, %s, in %s"], ns.AddonVersion(), date("%Y-%m-%d"), ns.Portals:Where())
 end
 
 local function build(page)
@@ -66,7 +66,7 @@ local function buildFooter(holder)
 end
 
 ns.Hub:AddPage({
-  key = "log", name = L["Log"], subtitle = L["Every request PortalShop saw and what it did with it."],
+  key = "log", name = L["Log"], subtitle = L["Every request Taxi Portal saw and what it did with it."],
   note = L["Press Ctrl+C to copy what is selected."], build = build, show = show, footer = buildFooter,
 })
 

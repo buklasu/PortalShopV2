@@ -16,8 +16,8 @@ local SPIN_TIME = 24
 local GLOW_SIZE = 136
 local GLOW_ALPHA = 0.35
 local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
-  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED" }
-local ICON_SIZE = 60
+  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_SUCCEEDED" }
+local ICON_SIZE = 64
 local TEXT_GAP = 14
 local KEY_ROOM = 50
 local NO_KEY_ROOM = 8
@@ -26,6 +26,7 @@ local MARK_NAME = "PortalShopV2MarkButton"
 local MARK_MACRO = "/tm [@player] "
 local USE_SCROLL = "/use [@%s] item:%d"
 local HELD_RETRY = 0.2
+local PORTAL_STANDS = 60
 
 local KEEP_KEYS = { PRINTSCREEN = true, BUTTON1 = true, BUTTON2 = true }
 local PLAIN_KEYS = {
@@ -42,7 +43,8 @@ for f = 1, 12 do PLAIN_KEYS[#PLAIN_KEYS + 1] = "F" .. f end
 
 local owner, button, markButton, ring
 local keyOurs
-local ringTint, castSpell, casting
+local ringTint, castSpell, casting, castKind, lastCast
+local paidSeen = setmetatable({}, { __mode = "k" })
 local restKind
 local appliedCast, armedMark, castMarks, castPickup
 local heldKeys, retryQueued
@@ -329,8 +331,15 @@ local function showCast()
   if not now then
     stopSwipe()
   elseif ring.swipe then
+    ring.swipe:SetReverse(true)
     ring.swipe:SetSwipeColor(ringTint[1], ringTint[2], ringTint[3], 1)
     ring.swipe:SetCooldown(started, length)
+  end
+  if now then
+    lastCast = started + length
+    ns.Gate.Work(castKind or "portal", ringTint, started, length)
+  else
+    ns.Gate.Work(nil)
   end
   if now ~= casting then
     casting = now
@@ -339,8 +348,19 @@ local function showCast()
   paintRing()
 end
 
-local function onCastEvent(_, _, unit)
-  if unit == "player" and castSpell then showCast() end
+-- The way the cast ended, only for the picture: a flash, or a red jolt.
+local function onCastEvent(_, event, unit)
+  if ns.IsSecret(unit) or unit ~= "player" or not castSpell then return end
+  -- The game says stop before or after this, so the cast is remembered a moment.
+  local ours = lastCast and GetTime() <= lastCast + 0.5
+  if ours and event == "UNIT_SPELLCAST_SUCCEEDED" then
+    lastCast = nil
+    ns.Gate.Done(ringTint)
+  elseif ours and event == "UNIT_SPELLCAST_INTERRUPTED" then
+    lastCast = nil
+    ns.Gate.Broke()
+  end
+  if event ~= "UNIT_SPELLCAST_SUCCEEDED" then showCast() end
 end
 
 local function spin(texture)
@@ -379,7 +399,8 @@ local function buildRing()
   ring.glow = UI.Glow(button, GLOW_SIZE, GLOW_SIZE)
   ring.glow:SetPoint("CENTER", ring, "CENTER", 0, 0)
   ring.dots = ringTexture(UI.DOTS, "BORDER")
-  UI.Tint(ring.dots, C.white, UI.MetalRing(button, ring, RING_SIZE) and 0 or DOTS_ALPHA)
+  ring.metal = UI.MetalRing(button, ring, RING_SIZE) or nil
+  UI.Tint(ring.dots, C.white, ring.metal and 0 or DOTS_ALPHA)
   spin(ring.dots)
   UI.Tint(ringTexture(UI.RING, "BORDER", 1), C.white, TRACK_ALPHA)
   ring.arc = ringTexture(UI.RING, "ARTWORK")
@@ -393,7 +414,7 @@ end
 function CastButton:Build(parent, width, height)
   owner = parent
   if ns.small then
-    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 42, 8, 46
+    RING_SIZE, GLOW_SIZE, ICON_SIZE, TEXT_GAP, KEY_ROOM = 70, 92, 43, 8, 46
   end
   button = CreateFrame("Button", CAST_NAME, parent, "SecureActionButtonTemplate")
   button:SetSize(width, height)
@@ -403,8 +424,7 @@ function CastButton:Build(parent, width, height)
     if down then pressed() else clicked() end
   end)
   buildRing()
-  button.icon = UI.CircleIcon(button, ICON_SIZE)
-  button.icon:SetPoint("CENTER", ring, "CENTER", 0, 0)
+  button.icon = ns.Gate.Build(button, ring, RING_SIZE, ICON_SIZE, ring.metal)
   button.kind = UI.Title(button, 11, C.dim)
   button.kind:SetPoint("TOPLEFT", ring, "TOPRIGHT", TEXT_GAP, ns.small and -5 or -16)
   button.title = UI.Title(button, ns.small and 22 or 24, C.text)
@@ -467,16 +487,24 @@ local function idleLine()
     return L["Shop is closed"], L["Open it to answer requests"]
   end
   if not ns.Portals:Any() then return L["Food and water only"], L["You know no portal spell yet"] end
-  if ns.TipsOnly() then return L["No portal due"], L["Lights up once someone joins"] end
-  return L["No portal due"], L["Lights up once someone pays"]
+  local standing = ns.Portals:LastOpen()
+  local portal = standing and ns.PortalByKey(standing)
+  if portal then return L["Nothing to do"], string.format(L["Your %s portal still stands"], portal.name), portal end
+  if ns.TipsOnly() then return L["Nothing to do"], L["Lights up once someone joins"] end
+  return L["Nothing to do"], L["Lights up once someone pays"]
 end
 
-local function look(icon, title, sub, tint, kind)
+-- gate: "shut" or "slit" when there is nothing to press, otherwise the icon shows.
+local function look(icon, title, sub, tint, kind, gate)
   local faded = tint == nil
-  castSpell, casting = nil, nil
+  castSpell, casting, castKind = nil, nil, nil
+  UI.CutOut(button.icon, nil)
+  ns.Gate.faded, ns.Gate.standing = faded, false
+  ns.Gate.Work(nil)
+  ns.Gate.Water(nil)
+  ns.Gate.Show(gate or "open", tint)
   button.icon:SetTexture(icon or UI.UNKNOWN_ICON)
   button.icon:SetDesaturated(faded)
-  button.icon:SetAlpha(faded and 0.45 or 1)
   button.title:SetText(title)
   button.sub:SetText(sub)
   button.kind:SetText(UI.Upper(kind or ""))
@@ -493,8 +521,14 @@ end
 
 local function showPortal(portal)
   look(ns.SpellIcon(portal.spell), portal.name, paidLine(portal), UI.TINTS[portal.key] or C.accent, L["Next portal"])
-  castSpell = not ns.Demo:Active() and portal.spellName or nil
+  castSpell, castKind = not ns.Demo:Active() and portal.spellName or nil, "portal"
   if castSpell then showCast() end
+  -- A coin drops in once for everyone whose gold has just come.
+  local fresh = false
+  for _, customer in ipairs(Customers:WithStatus("paid", portal.key)) do
+    if customer.paid > 0 and not paidSeen[customer] then paidSeen[customer], fresh = true, true end
+  end
+  if fresh then ns.Gate.Coin() end
 end
 
 local function showPickup(customer, way, hop)
@@ -557,11 +591,27 @@ local function showConjure(need, forTrade)
   end
   local tint = need.entry.kind == "water" and C.accent or C.gold
   look(ns.Stock.Icon(need.entry), ns.small and ns.Stock.Short(need.entry) or ns.Stock.Name(need.entry), sub, tint, L["Conjure"])
-  castSpell = ns.SpellName(need.entry.spell)
+  UI.CutOut(button.icon, need.entry.item)
+  castSpell, castKind = ns.SpellName(need.entry.spell), need.entry.kind == "food" and "food" or "water"
   if castSpell then showCast() end
 end
 
 local WATER_TINT = { 0.35, 0.65, 1 }
+local EVOKING = 8
+
+-- The mana to wait for: what the due spell takes, or your next portal.
+local function manaGoal()
+  local portal = ns.Portals:First()
+  local spell = dueSpell() or portal and portal.spell
+  return spell and ns.Mana.Cost(spell) or nil
+end
+
+local evokedSince
+local function evokeStart()
+  local now = GetTime()
+  if not evokedSince or now - evokedSince > EVOKING + 2 then evokedSince = now end
+  return evokedSince
+end
 
 local function showMana(step, entry)
   local kind = L["Mana"]
@@ -569,28 +619,33 @@ local function showMana(step, entry)
     local spell = ns.Mana.EvocationSpell()
     look(ns.SpellIcon(spell), ns.SpellName(spell) or L["Evocation"],
       step == "evoking" and L["Mana is coming back, stand still"] or L["Out of mana: press it and stand still"], WATER_TINT, kind)
+    if step == "evoking" then ns.Gate.Work("evoke", WATER_TINT, evokeStart(), EVOKING) else ns.Gate.Water("mana", manaGoal()) end
   elseif step == "drink" then
     look(ns.Stock.Icon(entry), L["Drink"], string.format(L["Out of mana: %s, %d left"], ns.Stock.Short(entry),
       ns.Stock.Count(entry)), WATER_TINT, kind)
+    ns.Gate.Water("mana", manaGoal())
   elseif step == "drinking" then
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Drinking"],
       L["Move when you have enough"], WATER_TINT, kind)
+    ns.Gate.Water("drink")
   elseif step == "conjure" then
     look(ns.Stock.Icon(entry), ns.Stock.Name(entry), L["Out of mana: make water to drink"], WATER_TINT, kind)
-    castSpell = ns.SpellName(entry.spell)
+    castSpell, castKind = ns.SpellName(entry.spell), "water"
     if castSpell then showCast() end
   elseif step == "own" then
     look(ns.Stock.Icon(entry), ns.small and ns.Stock.Short(entry) or ns.Stock.Name(entry), L["For yourself, so you never run dry"], WATER_TINT, L["Your water"])
-    castSpell = ns.SpellName(entry.spell)
+    castSpell, castKind = ns.SpellName(entry.spell), "water"
     if castSpell then showCast() end
   elseif step == "stock" then
     local _, have, want = ns.Mana.Stockpile()
     look(ns.Stock.Icon(entry), ns.small and ns.Stock.Short(entry) or ns.Stock.Name(entry),
       string.format(L["Stock: %d of %d stacks"], have or 0, want or 0), entry.kind == "water" and WATER_TINT or C.gold, L["Fill up"])
-    castSpell = ns.SpellName(entry.spell)
+    castSpell, castKind = ns.SpellName(entry.spell), entry.kind == "food" and "food" or "water"
     if castSpell then showCast() end
   else
-    look(nil, L["Out of mana"], L["No water left, wait a moment"], nil, kind)
+    local spell = dueSpell()
+    look(spell and ns.SpellIcon(spell), L["Out of mana"], L["No water left, wait a moment"], nil, kind)
+    ns.Gate.Water("mana", manaGoal())
   end
 end
 
@@ -599,10 +654,36 @@ local function showMark()
     L["Mark"])
 end
 
+-- Their black square cut away, for water and food in every state above.
+local function showStep(step, entry)
+  showMana(step, entry)
+  if entry and entry.item then UI.CutOut(button.icon, entry.item) end
+end
+
 local function showIdle()
   local first = ns.Portals:First()
-  local title, sub = idleLine()
-  look(first and ns.SpellIcon(first.spell), title, sub, nil, L["Next portal"])
+  if ns.Mana.Eating() then
+    local dish = ns.Conjured.Best("food", ns.UnitLevel("player")) or { spell = 0 }
+    look(ns.Stock.Icon(dish), L["Eating"],
+      L["Move when you have enough"], nil, L["Food"])
+    UI.CutOut(button.icon, dish.item)
+    button.icon:SetDesaturated(false)
+    ns.Gate.faded = false
+    ns.Gate.Eating(true)
+    return
+  end
+  local title, sub, standing = idleLine()
+  local shut = not ns.Session:IsOpen() and not ns.Demo:Active()
+  look(first and ns.SpellIcon(first.spell), title, sub, nil, L["Next portal"], shut and "shut" or "slit")
+  -- The ring counts down how long the portal behind you still stands.
+  local left = standing and ns.Portals:Left(standing.key)
+  if left and ring.swipe then
+    local color = UI.TINTS[standing.key] or C.accent
+    ns.Gate.standing = true
+    ring.swipe:SetReverse(false)
+    ring.swipe:SetSwipeColor(color[1], color[2], color[3], 0.8)
+    ring.swipe:SetCooldown(GetTime() - (PORTAL_STANDS - left), PORTAL_STANDS)
+  end
 end
 
 function CastButton:Refresh()
@@ -623,9 +704,10 @@ function CastButton:Refresh()
   local need = not portal and not away and not step and conjureNeed(false) or nil
   local rescue, rescueTo
   if not portal and not away and not step and not need and not ns.Group:NeedsMark() then rescue, rescueTo = ns.Rescue:Step() end
+  ns.Gate.Eating(false)
   local mana, entry = manaStep()
   if mana then
-    showMana(mana, entry)
+    showStep(mana, entry)
   elseif urgent then
     showConjure(urgent, true)
   elseif portal then

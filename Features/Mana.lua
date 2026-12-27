@@ -61,6 +61,15 @@ function Mana.Drinking()
   return drankAt ~= nil and GetTime() - drankAt < DRINK_SECONDS
 end
 
+-- "Food" on you, by its name in your language: any rank, any dish.
+function Mana.Eating()
+  local read = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+  local name = read and ns.SpellName(433)
+  if not name then return false end
+  local ok, aura = pcall(read, "player", name, "HELPFUL")
+  return ok and not ns.IsSecret(aura) and aura ~= nil
+end
+
 function Mana.Evoking()
   return evoking
 end

@@ -121,7 +121,7 @@ ns.Hub:AddPage({
 })
 
 ns.Hub:AddPage({
-  key = "look", name = L["Look"], subtitle = L["How PortalShop looks and what it shows."],
+  key = "look", name = L["Look"], subtitle = L["How Taxi Portal looks and what it shows."],
   note = SAVED, build = lookPage, show = Kit.RefreshAll,
 })
 ns.Hub:AddPage({

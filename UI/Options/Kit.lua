@@ -156,7 +156,7 @@ function Kit.KeyField(parent, x, y, width, read, write)
   button:HookScript("OnHide", function() if listening then stop() end end)
   -- Setup closes its text boxes this way.
   button.ClearFocus = function() if listening then stop() end end
-  UI.Tooltip(button, L["Portal key"], L["Click, then press a key or a gamepad button. Right-click removes it. While the shop is open that key only works for PortalShop."])
+  UI.Tooltip(button, L["Portal key"], L["Click, then press a key or a gamepad button. Right-click removes it. While the shop is open that key only works for Taxi Portal."])
   Kit.OnRefresh(show)
   show()
   return button

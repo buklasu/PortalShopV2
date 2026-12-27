@@ -45,7 +45,7 @@ function Logs.Look()
     ns.db.global.logsTold = nil
   elseif not ns.db.global.logsTold then
     ns.db.global.logsTold = true
-    ns.Print(string.format(L["Your PortalShop logs are %s. Loading may get slower. You can clear them in Options, nothing is deleted by itself."],
+    ns.Print(string.format(L["Your Taxi Portal logs are %s. Loading may get slower. You can clear them in Options, nothing is deleted by itself."],
       Logs.Text(bytes)))
   end
 end

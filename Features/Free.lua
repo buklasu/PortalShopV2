@@ -1,5 +1,6 @@
 local _, ns = ...
 
+local L = ns.L
 local Free = ns.addon:NewModule("Free", "AceEvent-3.0")
 ns.Free = Free
 
@@ -59,9 +60,45 @@ function Free.Pal(key)
   return Free.IsFriend(key) or Free.InGuild(key)
 end
 
+-- One deal for nothing, given by hand in Conversations: until it is done, an
+-- hour at most, or until you take it back.
+local GIFT_SECONDS = 3600
+
+local function gifts()
+  ns.db.global.gifts = ns.db.global.gifts or {}
+  return ns.db.global.gifts
+end
+
+function Free.Given(key)
+  if not key or not ns.db then return false end
+  local at = gifts()[key]
+  if at and time() - at > GIFT_SECONDS then gifts()[key], at = nil, nil end
+  return at ~= nil
+end
+
+function Free.Give(name, on)
+  local key = ns.Key(name)
+  gifts()[key] = on and time() or nil
+  local customer = ns.Customers:Find(key)
+  if customer then customer.agreedPrice = nil end
+  local text = on and L["this one is for free"] or L["no longer for free"]
+  ns.Log.Add("group", name, "", text)
+  ns.Talk.Add(name, "event", text)
+  if on and ns.Group:IsBlocked(key) then ns.Freeload.Pardon(name) end
+  ns.Group:UpdateRoster()
+end
+
+-- The deal is over: the next one costs again. A moment later, so that nobody
+-- who just took a free portal is seen as one who did not pay.
+function Free.Used(key)
+  if not Free.Given(key) then return end
+  C_Timer.After(90, function() gifts()[key] = nil end)
+end
+
 -- Gets everything for nothing right now?
 function Free.Is(key)
   if not key or not ns.db then return false end
+  if Free.Given(key) then return true end
   local profile = ns.db.profile
   return (profile.freeGuild == true and Free.InGuild(key)) or (profile.freeFriends == true and Free.IsFriend(key))
     or (profile.friendSupply == true and Free.IsFriend(key))

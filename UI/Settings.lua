@@ -256,6 +256,15 @@ Settings.WINDOW = {
       ReloadUI()
     end,
   },
+  {
+    key = "gateMotion", text = L["Moving pictures in the wheel"],
+    hint = L["The blades, the water, the swirl of a portal and the coin. Off: the same pictures stand still."],
+    set = function(on)
+      profile().gateMotion = on
+      ns.Gate.Still()
+      ns.Changed()
+    end,
+  },
   { key = "receipt", text = L["Show a receipt when you close the shop"] },
   { key = "floaters", text = L["Float sales and regulars over the window"] },
   {
@@ -311,7 +320,7 @@ Settings.DECK = {
   },
   {
     key = "onTop", text = L["Always on top"],
-    hint = L["With Steam Deck Mode or the small window: PortalShop is above your action bars, chat and other addons, with a solid background. The trade and Accept windows stay above it. Turning it on or off reloads the game's interface."],
+    hint = L["With Steam Deck Mode or the small window: Taxi Portal is above your action bars, chat and other addons, with a solid background. The trade and Accept windows stay above it. Turning it on or off reloads the game's interface."],
     set = function(on)
       profile().onTop = on
       ReloadUI()

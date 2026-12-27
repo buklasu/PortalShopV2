@@ -62,7 +62,7 @@ local STEPS = {
   },
   {
     title = L["All set"],
-    text = L["Open the shop and PortalShop answers whispers and invites. Everything else is in the options. /pshop2 setup brings these steps back."],
+    text = L["Open the shop and Taxi Portal answers whispers and invites. Everything else is in the options. /pshop2 setup brings these steps back."],
   },
 }
 
@@ -128,7 +128,7 @@ local function build()
   UI.Movable(frame)
   UI.Window(frame)
   UI.Closable(NAME)
-  UI.Header(frame, L["Set up PortalShop"], function() frame:Hide() end, { left = PAD })
+  UI.Header(frame, L["Set up Taxi Portal"], function() frame:Hide() end, { left = PAD })
   counter = UI.Title(frame, 11, C.dim)
   counter:SetPoint("TOPLEFT", PAD, -44)
   for i, step in ipairs(STEPS) do pages[i] = buildPage(step) end

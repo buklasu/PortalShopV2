@@ -314,14 +314,49 @@ function UI.Glyph(parent, name, size, layer)
   return glyph
 end
 
-function UI.IconButton(parent, size, name, iconSize)
-  return UI.GlyphButton(parent, size, function(self, color)
-    if not self.icon then
-      self.icon = UI.Glyph(self, name, iconSize)
-      self.icon:SetPoint("CENTER")
-    end
-    UI.Tint(self.icon, color)
-  end)
+-- The coloured pictures on the buttons, in one file, eight in a row.
+local PICTURES = ns.MEDIA .. "media\\glyphs"
+local PICTURE_SPOT = { tavern = 0, test = 1, trade = 2, earnings = 3, options = 4, price = 5, where = 6, invite = 7,
+  spot = 8, kick = 9, forget = 10, send = 11, pause = 12, small = 13, mail = 14, gift = 15 }
+
+function UI.HasPicture(name)
+  return PICTURE_SPOT[name] ~= nil
+end
+
+function UI.Picture(parent, name, size, layer)
+  local picture = parent:CreateTexture(nil, layer or "ARTWORK", nil, 3)
+  local spot = PICTURE_SPOT[name]
+  local column, row = spot % 8, math.floor(spot / 8)
+  picture:SetTexture(PICTURES)
+  picture:SetTexCoord(column / 8, (column + 1) / 8, row / 2, (row + 1) / 2)
+  picture:SetSize(size, size)
+  return picture
+end
+
+-- A little bigger under the mouse, that is all the button there is around it.
+local GROWN = 1.14
+function UI.Lively(button, picture, size)
+  button:HookScript("OnEnter", function() picture:SetSize(size * GROWN, size * GROWN) end)
+  button:HookScript("OnLeave", function() picture:SetSize(size, size) end)
+end
+
+function UI.IconButton(parent, size, name)
+  local button = CreateFrame("Button", nil, parent)
+  button:SetSize(size, size)
+  button.icon = UI.Picture(button, name, size)
+  button.icon:SetPoint("CENTER")
+  UI.Lively(button, button.icon, size)
+  return button
+end
+
+-- A picture before the words of a button, the two together in its middle.
+function UI.WithPicture(button, name, size)
+  local picture = UI.Picture(button, name, size)
+  button.label:ClearAllPoints()
+  button.label:SetPoint("CENTER", (size + 3) / 2, 0)
+  picture:SetPoint("RIGHT", button.label, "LEFT", -3, 0)
+  button.picture = picture
+  return button
 end
 
 function UI.Close(parent, onClick, size, glyphSize)
@@ -499,9 +534,21 @@ function UI.CircleIcon(parent, size, layer)
       mask:SetTexture(UI.ROUND, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
       mask:SetAllPoints(icon)
       icon:AddMaskTexture(mask)
+      icon.mask = mask
     end
   end
   return icon
+end
+
+-- The game's water and food icons have a black square around them: the best two
+-- are cut out along their edge instead. Everything else stays round.
+local SHAPES = { [8079] = "cutwater", [22895] = "cutfood" }
+function UI.CutOut(icon, item)
+  if not icon.mask then return end
+  local file = item and SHAPES[item] and ns.MEDIA .. "media\\" .. SHAPES[item] or UI.ROUND
+  if icon.shape == file then return end
+  icon.shape = file
+  icon.mask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 end
 
 function UI.Ordinal(count)
@@ -779,6 +826,25 @@ function UI.Credit(parent, onClick, clickHint)
   logo:HookScript("OnLeave", function() UI.Color(name, C.soft) end)
   UI.Tooltip(logo, "BukLasu", L["PortalShop V2, made by BukLasu. Based on PortalShop by Streambliss (MIT licence)."])
   if onClick then logo:SetScript("OnClick", onClick) end
+  return holder
+end
+
+-- The same as a sign for the big window: the logo and the name on a plate.
+function UI.Sign(parent)
+  local holder = CreateFrame("Frame", nil, parent)
+  holder:SetSize(174, 48)
+  local logo = holder:CreateTexture(nil, "ARTWORK", nil, 3)
+  logo:SetTexture(ns.MEDIA .. "media\\logo")
+  logo:SetSize(47, 47)
+  logo:SetPoint("LEFT")
+  local name = holder:CreateTexture(nil, "ARTWORK", nil, 1)
+  name:SetTexture(ns.MEDIA .. "media\\nametag")
+  name:SetSize(124, 27)
+  name:SetPoint("LEFT", logo, "RIGHT", 1, -10)
+  local made = UI.Label(holder, 12, C.soft)
+  made:SetPoint("LEFT", logo, "RIGHT", 7, 15)
+  made:SetText(string.lower(L["Made by"]))
+  UI.Tooltip(holder, "BukLasu", L["Taxi Portal, made by BukLasu. Based on PortalShop by Streambliss (MIT licence)."])
   return holder
 end
 

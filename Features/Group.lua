@@ -359,6 +359,7 @@ local function complete(customer, kick)
   ns.Session:RecordSale(customer)
   if kick and customer.unit and ns.db.profile.autoKick then queueKick(customer) end
   ns.Shelf.Forget(customer.key)
+  ns.Free.Used(customer.key)
   Customers:Drop(customer, L["done"])
 end
 

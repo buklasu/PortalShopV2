@@ -2,7 +2,7 @@ local _, ns = ...
 
 local CITY_MAP_TYPE = 3
 local LAST_BAG = 4
-local CHAT_PREFIX = "|cff73b8ffPortalShop|r |cffffd100V2|r "
+local CHAT_PREFIX = "|cffffd100Taxi Portal|r "
 local COIN_SOUND = ns.MEDIA .. "media\\coin.ogg"
 local ALERT_SOUND = 3081
 

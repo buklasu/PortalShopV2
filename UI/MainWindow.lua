@@ -50,11 +50,10 @@ local EMPTY_HEIGHT = 34
 local MORE_HEIGHT = 26
 local FOOTER_HEIGHT = 58
 local FOOTER_GAP = 10
-local CREDIT_ROW = 38
+local CREDIT_ROW = 58
 local STAT_COIN = 14
 local STAT_SIZE, STAT_TEXT_SIZE = 18, 13
-local CHIP_WIDTH, CHIP_HEIGHT = 78, 24
-local HEAD_ICON = 16
+local CHIP_WIDTH, CHIP_HEIGHT = 76, 24
 local HEAD_BUTTON = 24
 local TICK = 0.5
 local MINUTE, HOUR = 60, 3600
@@ -962,31 +961,22 @@ end
 local function buildChip()
   local chip = CreateFrame("Button", nil, frame)
   chip:SetSize(CHIP_WIDTH, CHIP_HEIGHT)
-  chip.bg = chip:CreateTexture(nil, "BACKGROUND")
-  chip.bg:SetAllPoints()
   local over = chip:CreateTexture(nil, "HIGHLIGHT")
   over:SetAllPoints()
   UI.Paint(over, C.white, 0.06)
-  chip.dot = UI.Dot(chip, 7, "ARTWORK")
-  chip.dot:SetPoint("LEFT", 10, 0)
-  chip.label = UI.Title(chip, 12, C.text)
-  chip.label:SetPoint("LEFT", chip.dot, "RIGHT", 7, 0)
-  chip.pulse = chip.dot:CreateAnimationGroup()
-  chip.pulse:SetLooping("BOUNCE")
-  local fade = chip.pulse:CreateAnimation("Alpha")
-  fade:SetFromAlpha(1)
-  fade:SetToAlpha(PULSE_LOW)
-  fade:SetDuration(PULSE_TIME)
-  fade:SetSmoothing("IN_OUT")
-  function chip.Set(open, away)
-    if open then chip.pulse:Play() else chip.pulse:Stop() end
-    local tone = away and C.gold or C.good
-    UI.Paint(chip.bg, open and tone or C.white, open and 0.15 or 0.06)
-    UI.Tint(chip.dot, open and tone or C.faint)
-    chip.label:SetText(UI.Upper(open and L["Open"] or L["Closed"]))
-    UI.Color(chip.label, open and UI.Lighten(tone, 0.5) or C.soft)
-  end
   chip:SetScript("OnClick", function() ns.Session:SetOpen(not ns.Session:IsOpen()) end)
+  -- The plate says it: green and lit, red and dark, gold while you are away.
+  local plate = chip:CreateTexture(nil, "ARTWORK")
+  plate:SetPoint("CENTER")
+  local function fit()
+    local width = chip:GetWidth()
+    plate:SetSize(width, width * 0.29)
+  end
+  chip:HookScript("OnSizeChanged", fit)
+  fit()
+  function chip.Set(open, away)
+    plate:SetTexture(ns.MEDIA .. "media\\" .. (not open and "swclosed" or away and "swaway" or "swopen"))
+  end
   chip.Set(false)
   return chip
 end
@@ -996,6 +986,7 @@ end
 local function buildPause(width, height)
   local pause = UI.Button(frame, UI.Upper(L["Pause"]), width, height or CHIP_HEIGHT, C.surface, C.soft)
   pause.label:SetFont(UI.TITLE_FONT, 12, "")
+  UI.WithPicture(pause, "pause", ns.small and 18 or 14)
   pause.glow = pause:CreateTexture(nil, "ARTWORK")
   pause.glow:SetAllPoints()
   UI.Paint(pause.glow, C.gold, 0.45)
@@ -1039,7 +1030,6 @@ local function buildDeckHeader()
   header = {}
   header.toggle = buildChip()
   header.toggle:SetSize(88, BUTTON_ROW)
-  header.toggle.label:SetFont(UI.TITLE_FONT, 17, "")
   header.toggle:SetPoint("TOPLEFT", PAD, -8)
   header.state = UI.Title(frame, 12, C.dim)
   header.state:Hide()
@@ -1048,13 +1038,13 @@ local function buildDeckHeader()
   header.pause:SetPoint("LEFT", header.toggle, "RIGHT", 6, 0)
   local close = UI.Close(frame, function() MainWindow:Toggle() end)
   close:SetPoint("TOPRIGHT", -5, -11)
-  local options = UI.IconButton(frame, 30, "options", 22)
+  local options = UI.IconButton(frame, 30, "options")
   options:SetPoint("RIGHT", close, "LEFT", -2, 0)
   options:SetScript("OnClick", function() ns.Options:Toggle() end)
   -- The rest of the big window's buttons, along the bottom.
   local left
   local function add(icon, title, onClick)
-    local button = UI.IconButton(frame, 30, icon, 22)
+    local button = UI.IconButton(frame, 30, icon)
     if left then button:SetPoint("LEFT", left, "RIGHT", 4, 0) else button:SetPoint("BOTTOMLEFT", PAD, 4) end
     button:SetScript("OnClick", onClick)
     UI.Tooltip(button, title)
@@ -1082,37 +1072,42 @@ local function buildHeader()
   header = {}
   local title = UI.Title(frame, 19, UI.HeadColor())
   title:SetPoint("TOPLEFT", PAD + 8, -15)
-  title:SetText("PORTALSHOP")
+  title:SetText("TAXI PORTAL")
+  title:SetAlpha(0)
+  local art = frame:CreateTexture(nil, "ARTWORK")
+  art:SetTexture(ns.MEDIA .. "media\\headmain")
+  art:SetSize(108, 18)
+  art:SetPoint("LEFT", title, "LEFT", -2, 0)
   header.state = UI.Title(frame, 10, C.dim)
   header.state:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
   local close = UI.Close(frame, function() MainWindow:Toggle() end)
   close:SetPoint("TOPRIGHT", -8, -14)
-  local options = UI.IconButton(frame, HEAD_BUTTON, "options", HEAD_ICON)
-  options:SetPoint("RIGHT", close, "LEFT", -1, 0)
+  local options = UI.IconButton(frame, HEAD_BUTTON, "options")
+  options:SetPoint("RIGHT", close, "LEFT", 4, 0)
   options:SetScript("OnClick", function() ns.Options:Toggle() end)
   UI.Tooltip(options, L["Options"])
-  local earnings = UI.IconButton(frame, HEAD_BUTTON, "earnings", HEAD_ICON)
-  earnings:SetPoint("RIGHT", options, "LEFT", -1, 0)
+  local earnings = UI.IconButton(frame, HEAD_BUTTON, "earnings")
+  earnings:SetPoint("RIGHT", options, "LEFT", -3, 0)
   earnings:SetScript("OnClick", function() ns.Earnings:Toggle() end)
   UI.Tooltip(earnings, L["Earnings"], L["What you made each day."])
-  local unstick = UI.IconButton(frame, HEAD_BUTTON, "trade", HEAD_ICON)
-  unstick:SetPoint("RIGHT", earnings, "LEFT", -1, 0)
+  local unstick = UI.IconButton(frame, HEAD_BUTTON, "trade")
+  unstick:SetPoint("RIGHT", earnings, "LEFT", -3, 0)
   unstick:SetScript("OnClick", unstickTrade)
   UI.Tooltip(unstick, L["Fix trade"],
     L["Closes a stuck trade window and drops anything held on the cursor. Nothing is traded."])
-  local tester = UI.IconButton(frame, HEAD_BUTTON, "test", HEAD_ICON)
-  tester:SetPoint("RIGHT", unstick, "LEFT", -1, 0)
+  local tester = UI.IconButton(frame, HEAD_BUTTON, "test")
+  tester:SetPoint("RIGHT", unstick, "LEFT", -3, 0)
   tester:SetScript("OnClick", function() ns.TestPanel:Toggle() end)
   UI.Tooltip(tester, L["Tester mode"], L["Serve only the friends you tick, with no ads. To try things out with them."])
-  local tavern = UI.IconButton(frame, HEAD_BUTTON, "tavern", HEAD_ICON)
-  tavern:SetPoint("RIGHT", tester, "LEFT", -1, 0)
+  local tavern = UI.IconButton(frame, HEAD_BUTTON, "tavern")
+  tavern:SetPoint("RIGHT", tester, "LEFT", -3, 0)
   tavern:SetScript("OnClick", function() ns.TavernPanel:Toggle() end)
   UI.Tooltip(tavern, "Inn Finder", "Find someone at an inn far away, tip them and use a scroll to get there.")
   tavern.unread = UI.Dot(tavern, 6, "OVERLAY", C.accent)
   tavern.unread:SetPoint("TOPRIGHT", -2, -2)
   header.tavern = tavern
   header.toggle = buildChip()
-  header.toggle:SetPoint("RIGHT", tavern, "LEFT", -6, 0)
+  header.toggle:SetPoint("RIGHT", tavern, "LEFT", -4, 0)
   UI.Tooltip(header.toggle, L["Shop"],
     L["Open: whispers and chat requests are answered and invited. Closed: nothing is sent."])
   local rule = frame:CreateTexture(nil, "BORDER")
@@ -1229,7 +1224,7 @@ local function refreshPurse()
   UI.Color(purse.count, empty <= TIGHT and C.bad or empty <= ROOMY and C.gold or C.text)
   purse.gold:SetText(UI.Coins(ns.Money.FloorSilver(gold), PURSE_COIN))
   if ns.small then return end
-  purse:SetWidth(20 + 5 + purse.count:GetStringWidth() + 12 + purse.gold:GetStringWidth())
+  purse:SetWidth(32 + math.max(purse.count:GetStringWidth(), purse.gold:GetStringWidth()))
 end
 
 -- Out of the way while the yes or no reminder stands in the same place.
@@ -1247,17 +1242,13 @@ local function buildPurse(button)
     purse:SetPoint("RIGHT", button, "LEFT", -12, 0)
   end
   purse.icon = purse:CreateTexture(nil, "ARTWORK")
-  purse.icon:SetSize(20, 20)
+  purse.icon:SetSize(small and 20 or 26, small and 20 or 26)
   purse.icon:SetPoint("LEFT")
   purse.icon:SetTexture(UI.BAG)
   purse.count = UI.Title(purse, small and 13 or 14, C.text)
-  purse.count:SetPoint("LEFT", purse.icon, "RIGHT", 5, small and 7 or 0)
+  purse.count:SetPoint("LEFT", purse.icon, "RIGHT", small and 5 or 6, small and 7 or 9)
   purse.gold = UI.Title(purse, small and 13 or 14, C.gold)
-  if small then
-    purse.gold:SetPoint("LEFT", purse.icon, "RIGHT", 5, -7)
-  else
-    purse.gold:SetPoint("LEFT", purse.count, "RIGHT", 12, 0)
-  end
+  purse.gold:SetPoint("LEFT", purse.icon, "RIGHT", small and 5 or 6, small and -7 or -9)
   purse:EnableMouse(true)
   UI.Tooltip(purse, L["Your bags"], function()
     local all, empty = slots()
@@ -1310,12 +1301,12 @@ local function buildFooter()
   footer.post:SetScript("OnClick", function() ns.Ads:Advertise() end)
   UI.Tooltip(footer.post, L["Advertise"], L["Posts your ad line once. The game only allows this from a click."])
   if ns.small then return buildPurse() end
-  local credit = UI.Credit(frame, nil, string.format(L["Made by the team behind Streambliss: %s"], UI.WEBSITE))
-  credit:SetPoint("BOTTOMLEFT", UI.GRIP_SIZE, 8)
+  UI.Sign(frame):SetPoint("BOTTOMLEFT", 16, 6)
   -- The same place as Big in the small view, so one spot goes both ways.
-  local small = UI.Button(frame, UI.Upper(L["Small"]), 50, 24, C.surface, C.soft)
+  local small = UI.Button(frame, UI.Upper(L["Small"]), 60, 24, C.surface, C.soft)
   small.label:SetFont(UI.TITLE_FONT, 13, "")
-  small:SetPoint("BOTTOMRIGHT", -PAD, 7)
+  UI.WithPicture(small, "small", 15)
+  small:SetPoint("BOTTOMRIGHT", -PAD, 16)
   small:SetScript("OnClick", function()
     ns.db.profile.deckView = true
     ReloadUI()

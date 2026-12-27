@@ -102,7 +102,7 @@ end
 local function buildBrand()
   local name = UI.Title(side, 21, UI.HeadColor())
   name:SetPoint("TOPLEFT", 16, -18)
-  name:SetText("PORTALSHOP")
+  name:SetText("TAXI PORTAL")
   for i = 1, ICONS_MAX do
     local icon = UI.Icon(side, ICON_SIZE)
     icon:SetPoint("TOPLEFT", 16 + (i - 1) * (ICON_SIZE + ICON_GAP), -48)

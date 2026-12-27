@@ -35,7 +35,7 @@ end
 
 local function tooltip(self)
   local day = ns.Database.Today()
-  self:SetText("PortalShop V2", 1, 1, 1)
+  self:SetText("Taxi Portal", 1, 1, 1)
   addLine(self, status(), TOOLTIP_TEXT)
   addLine(self, string.format(L["Today %s from %d portals"], UI.Coins(day.gold), day.count), TOOLTIP_TEXT)
   local mages = ns.Sync:PeersHere()

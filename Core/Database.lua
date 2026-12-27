@@ -25,6 +25,7 @@ local DEFAULTS = {
     acceptStill = true,
     deckView = false,
     classicLook = true,
+    gateMotion = true,
     onTop = true,
     peekKey = true,
     tradeGuide = true,

@@ -193,7 +193,7 @@ local function build()
   UI.Movable(frame)
   UI.Window(frame)
   UI.Closable(NAME)
-  UI.Header(frame, L["What's new in PortalShop"], function() frame:Hide() end,
+  UI.Header(frame, L["What's new in Taxi Portal"], function() frame:Hide() end,
     { left = PAD, size = 22, top = -26, kicker = L["Changelog"] })
   subtitle = UI.Title(frame, 11, C.dim)
   subtitle:SetPoint("TOPLEFT", PAD, -52)

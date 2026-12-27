@@ -12,11 +12,11 @@ ns.TalkPanel = TalkPanel
 -- left, the whole conversation with the one you pick on the right, and a box
 -- to answer them yourself.
 
-local WIDTH = 460
+local WIDTH = 484
 local GAP = 14
 local PAD = 12
-local TOP = 66
-local LIST_WIDTH = 160
+local TOP = 107
+local LIST_WIDTH = 184
 local ROW_HEIGHT = 40
 local ROW_GAP = 4
 local CHAT_X = PAD + LIST_WIDTH + 10
@@ -26,7 +26,7 @@ local BUBBLE_PAD = 7
 local META_HEIGHT = 13
 local LINE_GAP = 6
 local INPUT_HEIGHT = 26
-local QUICK_HEIGHT = 20
+local QUICK_HEIGHT = 38
 local BOTTOM = PAD + QUICK_HEIGHT + 6 + INPUT_HEIGHT + 8
 local TAB_WIDTH, TAB_HEIGHT = 14, 64
 local PULSE_TIME = 0.9
@@ -280,6 +280,10 @@ local function newRow()
   row.name = UI.Title(row, 13, C.text)
   row.name:SetPoint("TOPLEFT", 9, -5)
   row.name:SetWidth(LIST_WIDTH - 34)
+  row.kind = UI.CircleIcon(row, 16)
+  row.kind:SetPoint("LEFT", row, "TOPLEFT", 9, -12)
+  row.also = UI.CircleIcon(row, 16)
+  row.also:SetPoint("LEFT", row.kind, "RIGHT", 1, 0)
   row.pill = CreateFrame("Frame", nil, row)
   row.pill:SetHeight(14)
   row.pill:SetPoint("TOPRIGHT", -5, -5)
@@ -287,7 +291,7 @@ local function newRow()
   row.pill.text = UI.Title(row.pill, 10, C.text, "CENTER")
   row.pill.text:SetPoint("CENTER", 0, 0)
   row.last = UI.Label(row, 11, C.dim)
-  row.last:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+  row.last:SetPoint("TOPLEFT", 9, -23)
   row.last:SetWidth(LIST_WIDTH - 20)
   row.dot = UI.Dot(row, 7, "OVERLAY", C.accent)
   row.dot:SetPoint("BOTTOMRIGHT", -7, 8)
@@ -312,6 +316,107 @@ local function newRow()
   return row
 end
 
+-- What they came for: the city of a portal, water, food, or more than one.
+local KINDS = {}
+local KIND_LINES = 60        -- what they said last is what counts
+local BEST_WATER, BEST_FOOD = 8079, 22895
+
+local function saidKind(talk)
+  local known = KINDS[talk.key]
+  if known and known.count == #talk.lines then return known end
+  known = { count = #talk.lines }
+  for i = #talk.lines, math.max(1, #talk.lines - KIND_LINES), -1 do
+    local line = talk.lines[i]
+    if line.who == "them" and not (known.dest and known.supply) then
+      local ok, parsed = pcall(ns.Parser.Parse, line.text)
+      if ok and parsed then
+        known.dest = known.dest or parsed.dest or parsed.portal and "any" or nil
+        local want = parsed.supply
+        if want and not known.supply then
+          known.supply = (want.food or 0) > 0 and (want.water or 0) == 0 and "food" or "water"
+        end
+      end
+    end
+  end
+  KINDS[talk.key] = known
+  return known
+end
+
+function TalkPanel.Kind(talk)
+  local customer, order = Customers:Find(talk.key), ns.Supplies:Find(talk.key)
+  local dest, supply = customer and customer.dest, order and "water" or nil
+  if order and (order.food or 0) > 0 and (order.water or 0) == 0 then supply = "food" end
+  if dest and supply then return dest, supply end
+  local said = saidKind(talk)
+  dest, supply = dest or said.dest, supply or said.supply
+  if not dest and not supply then
+    local portal, goods = ns.Talk.Tags(talk)
+    dest, supply = portal and "any" or nil, goods and "water" or nil
+  end
+  return dest, supply
+end
+
+local function kindIcon(icon, dest, supply)
+  local first = ns.Portals:First()
+  local portal = dest and (ns.PortalByKey(dest) or first)
+  local item = not dest and (supply == "food" and BEST_FOOD or BEST_WATER) or nil
+  icon:SetTexture(portal and ns.SpellIcon(portal.spell) or ns.ItemIcon(item or BEST_WATER))
+  UI.CutOut(icon, item)
+end
+
+-- One small picture before the name, two when they want both.
+local function paintKind(row, talk)
+  local dest, supply
+  if not talk.more then dest, supply = TalkPanel.Kind(talk) end
+  local x = 9
+  row.kind:SetShown(dest ~= nil or supply ~= nil)
+  row.also:SetShown(dest ~= nil and supply ~= nil)
+  if dest or supply then
+    kindIcon(row.kind, dest, supply)
+    x = x + 19
+  end
+  if dest and supply then
+    kindIcon(row.also, nil, supply)
+    x = x + 17
+  end
+  row.name:SetPoint("TOPLEFT", x, -5)
+  row.name:SetWidth(LIST_WIDTH - 13 - x - (row.pill:IsShown() and row.pill:GetWidth() + 4 or 0))
+end
+
+-- The headings in ALL: who wants a portal, who wants water, everyone else.
+local GROUPS = { { L["Portals"], 1 }, { L["Food & water"], 2 }, { L["Others"], 0 } }
+local heads
+local function newHead()
+  local head = CreateFrame("Frame", nil, list.child)
+  head:SetSize(LIST_WIDTH - 6, 24)
+  head.picture = head:CreateTexture(nil, "ARTWORK")
+  head.picture:SetTexture(ns.MEDIA .. "media\\tabs")
+  head.picture:SetSize(18, 18)
+  head.picture:SetPoint("LEFT", 2, 1)
+  head.text = UI.Title(head, 13, C.gold)
+  head.text:SetPoint("LEFT", 24, 1)
+  local rule = head:CreateTexture(nil, "ARTWORK")
+  rule:SetTexture(ns.MEDIA .. "media\\rule")
+  rule:SetSize(LIST_WIDTH - 6, 11)
+  rule:SetPoint("BOTTOM", 0, -4)
+  return head
+end
+
+local function grouped(talks)
+  local lists = { {}, {}, {} }
+  for _, talk in ipairs(talks) do
+    local dest, supply = TalkPanel.Kind(talk)
+    local mine = lists[dest and 1 or supply and 2 or 3]
+    mine[#mine + 1] = talk
+  end
+  local all, starts = {}, {}
+  for i, mine in ipairs(lists) do
+    if #mine > 0 then starts[#all + 1] = { GROUPS[i], #mine } end
+    for _, talk in ipairs(mine) do all[#all + 1] = talk end
+  end
+  return all, starts
+end
+
 local days
 local function newDay()
   local line = CreateFrame("Frame", nil, list.child)
@@ -334,7 +439,21 @@ local function showList(talks)
   days = days or UI.Pool(newDay)
   days.Reset()
   local y, lastDay = 0, nil
-  for _, talk in ipairs(talks) do
+  heads = heads or UI.Pool(newHead)
+  heads.Reset()
+  local starts = {}
+  if filter == "all" and not looking() then talks, starts = grouped(talks) end
+  for i, talk in ipairs(talks) do
+    local start = starts[i]
+    if start then
+      if y > 0 then y = y + 6 end
+      local head = heads.Get()
+      head:ClearAllPoints()
+      head:SetPoint("TOPLEFT", 0, -y)
+      head.picture:SetTexCoord(start[1][2] / 8, (start[1][2] + 1) / 8, 0, 1)
+      head.text:SetText(UI.Upper(start[1][1]) .. "   " .. start[2])
+      y = y + 30
+    end
     if looking() then
       local day = dayOf(talk.last or 0)
       if day ~= lastDay then
@@ -376,6 +495,7 @@ local function showList(talks)
       row.name:SetWidth(LIST_WIDTH - 20)
       UI.Paint(row.strip, picked and C.accent or C.edge, picked and 1 or 0.6)
     end
+    paintKind(row, talk)
     row:SetAlpha(1)
     y = y + ROW_HEIGHT + ROW_GAP
   end
@@ -737,8 +857,7 @@ end
 function TalkPanel.PaintChips()
   for _, chip in ipairs(panel.chips) do
     local on = chip.key == filter
-    chip.bg:SetColor(on and C.accent or C.surface)
-    UI.Color(chip.label, on and C.ground or C.soft)
+    TalkPanel.PaintChip(chip, on)
   end
 end
 
@@ -1009,6 +1128,8 @@ local function quickAction(action)
     if customer then ns.Group:Invite(customer, true) else ns.Invite(talk.name) end
   elseif action == "kick" then
     ns.Uninvite(talk.name)
+  elseif action == "gift" then
+    ns.Free.Give(talk.name, not ns.Free.Given(talk.key))
   elseif action == "forget" then
     ns.Talk.Forget(talk.key)
     selected = nil
@@ -1244,21 +1365,43 @@ local function newScroll(parent, width)
   return scroll
 end
 
+-- The tabs: a picture and a name, the one you are in red with a gold edge.
+local TAB_TOP, TAB_ROW, TAB_GAP = 52, 30, 4
+local TAB_ON = { 0.34, 0.055, 0.04 }
+
+local function tabEdge(chip)
+  chip.edge = {}
+  for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", "SetHeight" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "SetHeight" },
+    { "TOPLEFT", "BOTTOMLEFT", "SetWidth" }, { "TOPRIGHT", "BOTTOMRIGHT", "SetWidth" } }) do
+    local line = chip:CreateTexture(nil, "BORDER")
+    line:SetPoint(side[1])
+    line:SetPoint(side[2])
+    line[side[3]](line, 1.5)
+    chip.edge[#chip.edge + 1] = line
+  end
+end
+
 local function buildChips()
   panel.chips = {}
-  local x = -36
-  for i = #FILTERS, 1, -1 do
-    local item = FILTERS[i]
+  local width = (WIDTH - PAD * 2 - TAB_GAP * #FILTERS) / #FILTERS
+  for i, item in ipairs(FILTERS) do
     local chip = CreateFrame("Button", nil, panel)
     chip.key = item.key
+    chip:SetSize(width, TAB_ROW)
+    chip:SetPoint("TOPLEFT", PAD + 2 + (i - 1) * (width + TAB_GAP), -TAB_TOP)
     chip.bg = UI.Box(chip)
-    chip.label = UI.Title(chip, 11, C.soft)
-    chip.label:SetPoint("CENTER")
+    local gloss = chip:CreateTexture(nil, "BACKGROUND", nil, 3)
+    gloss:SetTexture(ns.MEDIA .. "media\\gloss")
+    gloss:SetAllPoints()
+    tabEdge(chip)
+    chip.picture = chip:CreateTexture(nil, "ARTWORK")
+    chip.picture:SetTexture(ns.MEDIA .. "media\\tabs")
+    chip.picture:SetTexCoord((i - 1) / 8, i / 8, 0, 1)
+    chip.picture:SetSize(22, 22)
+    chip.label = UI.Title(chip, 13, C.soft)
     chip.label:SetText(UI.Upper(item.text))
-    local width = math.max(32, chip.label:GetStringWidth() + 10)
-    chip:SetSize(width, 20)
-    chip:SetPoint("TOPRIGHT", x, -16)
-    x = x - width - 4
+    chip.picture:SetPoint("LEFT", chip, "CENTER", -(25 + chip.label:GetStringWidth()) / 2, 0)
+    chip.label:SetPoint("LEFT", chip.picture, "RIGHT", 3, 0)
     chip:SetScript("OnClick", function()
       -- Back from old conversations: the one you were in is open again.
       local before = looking()
@@ -1270,7 +1413,22 @@ local function buildChips()
     end)
     panel.chips[#panel.chips + 1] = chip
   end
+  if ns.small then return end
+  local rule = panel:CreateTexture(nil, "ARTWORK")
+  rule:SetTexture(ns.MEDIA .. "media\\rule")
+  rule:SetSize(WIDTH - PAD * 2, 16)
+  rule:SetPoint("TOP", 0, -TAB_TOP - TAB_ROW)
 end
+
+local function paintChip(chip, on)
+  chip.bg:SetColor(on and TAB_ON or C.surface)
+  UI.Color(chip.label, on and C.gold or C.soft)
+  chip.picture:SetAlpha(on and 1 or 0.8)
+  for _, line in ipairs(chip.edge) do
+    if on then UI.Paint(line, { 0.95, 0.72, 0.32 }) else UI.Paint(line, { 0.66, 0.47, 0.26 }, 0.45) end
+  end
+end
+TalkPanel.PaintChip = paintChip
 
 -- The row under the conversation. Which buttons are in it depends on who is on
 -- show: someone blocked gets Unblock, and that asks how: without a word, with a
@@ -1282,6 +1440,7 @@ local ACTIONS = {
   spot = { L["I'm here"], L["Tells them where you stand, with a pin for their map."] },
   kick = { L["Kick"], L["Removes them from your group."] },
   forget = { L["Clear"], L["Removes this conversation from the list."] },
+  gift = { L["4 free"], L["This one is for nothing: no price, no reminder, no block. Good for this deal, an hour at most. Click again to take it back."] },
   ask = { L["Unblock"], L["Lets them back in. You pick how: nothing said, a sorry now, or a letter."], C.gold },
   free = { L["Unblock"], L["Only unblocks. Nothing is written."], C.good },
   sorry = { L["Sorry"], L["Unblocks and whispers a sorry now. No letter."], C.accent },
@@ -1291,8 +1450,8 @@ local ACTIONS = {
   nomail = { L["No mail"], L["No letter for them. They leave this list."], C.gold },
   done = { L["Done"], L["Settled. They leave this list."], C.good },
 }
-local NORMAL = { "price", "where", "invite", "spot", "kick", "forget" }
-local NORMAL_SMALL = { "price", "where", "invite", "spot", "kick" }
+local NORMAL = { "invite", "spot", "kick", "gift" }
+local NORMAL_SMALL = { "invite", "spot", "kick", "gift" }
 
 local function rowOf(talk)
   local key = talk and talk.key
@@ -1314,9 +1473,20 @@ function TalkPanel.PaintQuick(talk)
   if choosing and (not talk or talk.key ~= choosing) then choosing = nil end
   for _, button in pairs(quickButtons) do button:Hide() end
   local x, slot = 0, math.floor((CHAT_WIDTH - 16) / 5)
-  for _, action in ipairs(rowOf(talk)) do
+  local row = rowOf(talk)
+  if #row == 4 then slot = math.floor((CHAT_WIDTH - 12) / 4) end
+  -- The pictures share the width that their words leave.
+  local spare = CHAT_WIDTH - 4 * (#row - 1)
+  for _, action in ipairs(row) do spare = spare - quickButtons[action].label:GetStringWidth() end
+  spare = spare / #row
+  for _, action in ipairs(row) do
     local button = quickButtons[action]
-    button:SetWidth(ns.small and slot or button.label:GetStringWidth() + 8)
+    button:SetWidth(ns.small and slot or button.bare and button.label:GetStringWidth() + spare or button.label:GetStringWidth() + 12)
+    if button.bare and action == "gift" then
+      local given = talk ~= nil and ns.Free.Given(talk.key)
+      UI.Color(button.label, given and C.good or C.text)
+      button.label:SetText(UI.Upper(given and L["Is free"] or L["Free"]))
+    end
     button:ClearAllPoints()
     button:SetPoint("LEFT", x, 0)
     button:Show()
@@ -1330,8 +1500,22 @@ local function buildQuick()
   quick:SetSize(CHAT_WIDTH, QUICK_HEIGHT)
   quickButtons = {}
   for action, about in pairs(ACTIONS) do
-    local button = UI.Button(quick, ns.small and about[1] or UI.Upper(about[1]), 10, QUICK_HEIGHT, C.surface, about[3] or C.soft)
-    button.label:SetFont(UI.TITLE_FONT, ns.small and 15 or 11, "")
+    local button
+    if UI.HasPicture(action) and not ns.small and action ~= "mail" then
+      -- A picture with its name under it, and nothing around.
+      button = CreateFrame("Button", nil, quick)
+      button.bare = true
+      button:SetSize(10, QUICK_HEIGHT)
+      button.label = UI.Title(button, 11, C.text)
+      button.label:SetPoint("BOTTOM", 0, 1)
+      button.label:SetText(UI.Upper(about[1]))
+      local picture = UI.Picture(button, action, 25)
+      picture:SetPoint("CENTER", button, "TOP", 0, -12)
+      UI.Lively(button, picture, 25)
+    else
+      button = UI.Button(quick, ns.small and about[1] or UI.Upper(about[1]), 10, ns.small and QUICK_HEIGHT or 24, C.surface, about[3] or C.soft)
+      button.label:SetFont(UI.TITLE_FONT, ns.small and 15 or 11, "")
+    end
     button:SetScript("OnClick", function() quickAction(action) end)
     if action == "forget" then mouseOnly(button) end
     UI.Tooltip(button, about[1], about[2])
@@ -1415,7 +1599,8 @@ local function buildInput()
   end)
   field:SetScript("OnEnterPressed", sendTyped)
   field:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  local send = UI.Button(panel, UI.Upper(L["Send"]), 60, INPUT_HEIGHT, C.accent, C.ground)
+  local send = UI.Button(panel, UI.Upper(L["Send"]), 60, INPUT_HEIGHT, C.surface, C.soft)
+  UI.WithPicture(send, "send", 15)
   send:SetPoint("LEFT", field, "RIGHT", 6, 0)
   send:SetScript("OnClick", sendTyped)
   panel.send = send
@@ -1537,7 +1722,7 @@ local function buildSides()
   local list = {
     { "left", "<", 24, L["Pin to the left"] }, { "right", ">", 24, L["Pin to the right"] },
     { "top", "^", 24, L["Pin above"] }, { "bottom", "v", 24, L["Pin below"] },
-    { "free", UI.Upper(L["Free"]), 42, L["Take it off and drag it where you want it"] },
+    { "free", UI.Upper(L["Move"]), 42, L["Take it off and drag it where you want it"] },
   }
   local x = PAD
   for _, item in ipairs(list) do
@@ -1611,12 +1796,26 @@ local function build()
   local title = UI.Title(panel, 17, UI.HeadColor())
   title:SetPoint("TOPLEFT", PAD + 6, -16)
   title:SetText(UI.Upper(L["Conversations"]))
+  title:SetAlpha(0)
+  local art = panel:CreateTexture(nil, "ARTWORK")
+  art:SetShown(not ns.small)
+  art:SetTexture(ns.MEDIA .. "media\\headtalk")
+  art:SetSize(152, 19)
+  art:SetPoint("LEFT", title, "LEFT", -3, 0)
   local close = UI.Close(panel, function() TalkPanel:Toggle(false) end)
   close:SetPoint("TOPRIGHT", -8, -14)
   buildChips()
+  if not ns.small then
+    local face = panel:CreateTexture(nil, "BACKGROUND", nil, 4)
+    face:SetTexture(ns.MEDIA .. "media\\face")
+    face:SetSize(230, 230)
+    face:SetAlpha(0.085)
+    face:SetPoint("BOTTOM", panel, "BOTTOMLEFT", CHAT_X + CHAT_WIDTH / 2, BOTTOM + 4)
+  end
   -- Clear all: the first click asks, a second within a few seconds clears.
-  local wipe = UI.Button(panel, UI.Upper(L["Clear all"]), LIST_WIDTH - 6, 22, C.surface, C.dim)
-  wipe.label:SetFont(UI.TITLE_FONT, 11, "")
+  local wipe = UI.Button(panel, UI.Upper(L["Clear all"]), LIST_WIDTH - 6, 24, C.surface, C.soft)
+  wipe.label:SetFont(UI.TITLE_FONT, 12, "")
+  UI.WithPicture(wipe, "forget", 17)
   wipe:SetPoint("BOTTOMLEFT", PAD, PAD)
   local armedAt
   wipe:SetScript("OnClick", function(self)

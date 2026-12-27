@@ -163,7 +163,7 @@ function UI.MetalRing(button, ring, size)
   metal:SetTexture(RING)
   metal:SetSize(size * AROUND, size * AROUND)
   metal:SetPoint("CENTER", ring, "CENTER")
-  return true
+  return metal
 end
 
 -- A metal edge and a shine on a bar of this size, from its top left corner.
