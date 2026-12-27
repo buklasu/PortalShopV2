@@ -12,6 +12,8 @@ local MONEY_SETTLE = 0.5
 local current
 local owedFor, touched
 local NO_GOLD_AFTER = 5
+-- A silver or less is missing: nobody is asked for that.
+ns.SMALL_CHANGE = 100
 local NEARLY = 0.8
 local offer, offerAt = 0, -100
 
@@ -53,16 +55,20 @@ local function credit(name, amount, quiet)
   customer.paid = customer.paid + amount
   -- You accepted the trade: what they gave is the price you agreed to.
   if not ns.TipsOnly() and not Customers:HasPaid(customer) and ns.db.profile.acceptIsDeal ~= false then
+    local small = Customers:Owed(customer) <= ns.SMALL_CHANGE
     customer.agreedPrice = customer.paid
     ns.Log.Add("trade", customer.name, "", string.format(L["you accepted %s, that is their price"],
       ns.Money.Text(customer.paid)))
-    if not quiet then
+    if not quiet and not small then
       ns.Ask.Line(customer.name, "dealOnce", { fullPrice = ns.Money.Text(ns.db.profile.price) })
     end
   end
   ns.Log.Add("trade", customer.name, "", string.format(L["paid %s"], ns.Money.Text(amount)))
   ns.Session:Earn(amount)
   ns.Counter.PaidFor(customer)
+  -- Water that was only guessed from the gold, and the gold was for the portal.
+  local guessed = ns.Supplies:Find(key)
+  if guessed and guessed.guess and Customers:HasPaid(customer) then ns.Supplies:Drop(guessed) end
   settlePayment(customer, wasPaid)
   ns.Group:UpdateRoster()
   local paid = Customers:HasPaid(customer)
@@ -133,7 +139,7 @@ function Trade:CheckShort()
   end
   local goods = Trade.Items(trade.goods) > 0 and Trade.Value(trade.goods, customer.key) or 0
   local price = Customers:Price(customer) + goods
-  if customer.paid + offered >= price then return end
+  if customer.paid + offered >= price - ns.SMALL_CHANGE then return end
   trade.warnedAt = offered
   local view = setmetatable({ paid = customer.paid + offered, needed = goods > 0 and price or nil },
     { __index = customer })
@@ -257,7 +263,7 @@ local function settleBoth(trade, customer, amount, value)
     customer.saidThanks = nil
     credit(name, forPortal, true)
     if forPortal < 1 and not Customers:HasPaid(customer) then customer.agreedPrice = customer.paid end
-    tellDeal(name, owed + value)
+    if owed + value - amount > ns.SMALL_CHANGE then tellDeal(name, owed + value) end
     return
   end
   local forGoods = math.min(math.max(0, amount), value)
@@ -302,7 +308,7 @@ local function settle(trade, amount)
     -- Food or water alone for less: your Accept made that the price.
     local dealt = not customer and amount > 0 and amount < value and ns.db.profile.acceptIsDeal ~= false
     if dealt then
-      tellDeal(trade.name, value)
+      if value - amount > ns.SMALL_CHANGE then tellDeal(trade.name, value) end
       value = amount
     end
     ns.Supplies:Sold(trade.name, goods, forGoods, value, customer ~= nil, dealt)
@@ -373,7 +379,7 @@ function Trade:Underpaid(gone)
   local owed = owedFor(trade, customer)
   -- With the window already gone the game says 0: the last amount seen counts.
   local offered = not gone and ns.TradeMoney() or trade.offered or 0
-  if offered >= owed then return false end
+  if offered >= owed or offered > 0 and owed - offered <= ns.SMALL_CHANGE then return false end
   return true, offered, owed
 end
 
@@ -501,6 +507,19 @@ end
 local STUCK_GAP = 3
 local stuckAt = -100
 
+-- What the game looks like then, to find out why.
+function Trade:TraceStuck()
+  local popups = {}
+  for i = 1, 4 do
+    local popup = _G["StaticPopup" .. i]
+    if popup and popup:IsShown() then popups[#popups + 1] = tostring(popup.which) end
+  end
+  ns.Trace.Add("STUCK", "partner", ns.UnitFullName("NPC") or "-", "target", ns.UnitFullName("target") or "-",
+    "closed ago", string.format("%.1f", closedAt and GetTime() - closedAt or -1),
+    "popups", table.concat(popups, "+"), "cursor", tostring(GetCursorInfo and GetCursorInfo()),
+    "fight", tostring(InCombatLockdown()), "mover", ns.db.profile.steamDeck and "deck" or "mouse")
+end
+
 function Trade:UI_ERROR_MESSAGE(_, ...)
   local stuck = ERR_ALREADY_TRADING
   if not stuck then return end
@@ -510,6 +529,7 @@ function Trade:UI_ERROR_MESSAGE(_, ...)
       if TradeFrame and TradeFrame:IsShown() then return end
       local now = GetTime()
       if now - stuckAt < STUCK_GAP then return end
+      pcall(self.TraceStuck, self)
       stuckAt = now
       if ClearCursor then pcall(ClearCursor) end
       if CancelTrade then pcall(CancelTrade) end

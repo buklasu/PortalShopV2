@@ -1656,3 +1656,6 @@ L["customer"] = true
 L["your word"] = true
 L["Who do you mean?"] = true
 L["X send   B erase   Y fix"] = true
+L["Got {amount}. A portal is {price}, water or food {stackPrice} per stack of 20. Which one would you like?"] = true
+L["complains about the addon and orders"] = true
+L["wants one too, asked if they want a portal"] = true

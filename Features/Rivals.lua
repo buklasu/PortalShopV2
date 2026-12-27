@@ -21,6 +21,9 @@ local COMPLAINT = {
   "shut%s+up", "fuck%s+off", "f%W+%a*%s+off",
 }
 
+-- Told to be quiet, whatever else is in it.
+local LEAVE_ME = { "stop", "alone", "stfu", "shut%s+up", "fuck", "%f[%a]off%f[%A]", "spam" }
+
 local mutedAt = {}
 
 local function hits(text, list)
@@ -90,6 +93,13 @@ function Rivals:Heard(msg, where)
     if not Rivals.Muted(msg.key) then
       ns.Messages:Reply({ name = msg.sender, key = msg.key, paid = 0 }, "addonSorry", MUTE_TIME)
       mutedAt[msg.key] = GetTime()
+    end
+    -- "Your addon is buggy, I need some water": sorry, and the order still counts.
+    local parsed = ns.Parser.Parse(msg.text)
+    if (parsed.supply or parsed.dest) and hits(string.lower(msg.text), LEAVE_ME) == 0 then
+      mutedAt[msg.key] = nil
+      ns.Log.Add(where, msg.sender, msg.text, L["complains about the addon and orders"])
+      return false
     end
     ns.Log.Add(where, msg.sender, msg.text, L["complains about the addon: one sorry, then quiet"])
     forget(msg.key, L["complains about the addon, dropped"])

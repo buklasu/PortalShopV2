@@ -180,6 +180,7 @@ local function spendGold(kind, amount, price, order)
   order.extra = next(extra) and extra or nil
   order.sure = order.sure or {}
   order.sure.water, order.sure.food = halfWater > 0 or nil, halfFood > 0 or nil
+  order.guess = true
   ns.Dispense:OrderChanged(order)
   state.wants, state.auto, state.checked = "order", true, amount
   local text = phrase("wuAuto", { amount = money(amount), goods = goodsText(water, food, order.extra) })
@@ -191,6 +192,13 @@ local function spendGold(kind, amount, price, order)
   ns.Log.Add("trade", state.name, "", string.format(L["walk-up trade: %s"], goodsText(water, food, order.extra)))
   ns.Changed()
   return true
+end
+
+-- They want the portal and nothing else: this trade is no longer about water.
+function WalkUp.Portal(key)
+  if not state or state.key ~= key then return end
+  if state.timer then WalkUp:CancelTimer(state.timer) end
+  state.timer, state.wants, state.auto = nil, "portal", nil
 end
 
 function WalkUp:Stop()
@@ -219,7 +227,18 @@ function WalkUp:Quote()
   end
   local stacks, extra, _, per = fromGold(amount, price)
   state.stacks, state.extra = stacks, extra
-  -- Exactly the price of a portal and not a word: ask, do not guess water.
+  -- They asked for a portal while the trade was open: the gold is for that.
+  local customer = ns.Customers:Find(state.key)
+  if customer and not ns.Customers:HasPaid(customer) and amount % ns.db.profile.price == 0 then
+    return WalkUp.Portal(state.key)
+  end
+  -- The price of a portal, or of a few, and not a word: ask, do not guess
+  -- water. Gold that is a round number of stacks too is water.
+  local portals = ns.db.profile.price > 0 and amount / ns.db.profile.price or 0
+  if portals > 1 and portals <= 4 and portals % 1 == 0 and amount % price ~= 0 and ns.Portals:Any() then
+    local text = phrase("wuEither", { amount = money(amount), price = money(ns.db.profile.price), stackPrice = money(price) })
+    if text then return whisper(text) end
+  end
   if amount == ns.db.profile.price and ns.Portals:Any() then
     local text = phrase("wuPortal", { amount = money(amount), options = ns.Portals:Choices() })
     if text then return whisper(text) end
@@ -983,6 +1002,12 @@ function WalkUp:Recheck()
   local amount = offered()
   if amount <= 0 or amount == state.checked then return end
   state.checked = amount
+  -- Water was only a guess, and now it is a portal customer with the price of one.
+  local customer = ns.Customers:Find(state.key)
+  if state.auto and customer and not ns.Customers:HasPaid(customer) and amount == ns.Customers:Owed(customer) then
+    ns.Supplies:Empty(order)
+    return WalkUp.Portal(state.key)
+  end
   local sure = order.sure or {}
   local counted = (order.water and sure.water) or (order.food and sure.food)
   if state.auto or not counted then
@@ -993,6 +1018,7 @@ function WalkUp:Recheck()
   local value = ns.Supplies:Value(order)
   local goods = goodsText(order.water or 0, order.food or 0, order.extra)
   if amount < value then
+    if value - amount <= ns.SMALL_CHANGE then return end
     if ns.Counter.Plain(state.key) then
       ns.Counter.TellShort(state.name, amount, value)
       ns.Trade:Nag()

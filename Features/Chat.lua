@@ -220,11 +220,33 @@ local function cameBack(key)
   return seen
 end
 
+-- "Can I buy it too?" from someone who saw your ad or a customer of yours.
+local WANTS_IT = { "can i buy", "can i get one", "can i get it", "can i have one", "could i get one", "could i buy", "i want one", "i want it too",
+  "i want to buy", "one for me", "^%s*me too", "^%s*me 2%s*$" }
+
+function Chat.WantsIt(text)
+  local lower = string.lower(text or "")
+  local _, words = string.gsub(lower, "%S+", "")
+  if words > 7 then return false end
+  for _, pattern in ipairs(WANTS_IT) do
+    if string.find(lower, pattern) then return true end
+  end
+  return false
+end
+
 local function portalWhisper(customer, parsed, msg)
   local place, origin = ns.Pickup:Place(parsed)
   local pickup = fetched(customer, parsed, place, origin)
   local wanted = offeredCities(parsed, pickup and { pickup = true, origin = origin } or customer)
   local back = not customer and cameBack(msg.key)
+  if not customer and not back and Chat.WantsIt(msg.text) and not ns.Sellers.Has(msg.key) and not ns.Rivals.Muted(msg.key) then
+    customer = Customers:Add(msg.sender, "whisper", msg.class)
+    customer.asked, customer.fromInvite, customer.replied = true, true, true
+    reply(customer, "mineAsk", 60)
+    log("whisper", msg.sender, msg.text, L["wants one too, asked if they want a portal"])
+    ns.Changed()
+    return
+  end
   if not back and not wantsPortal(parsed, customer, wanted) then
     log("whisper", msg.sender, msg.text, L["ignored: no request"])
     return
@@ -353,6 +375,14 @@ local function isHere(text)
   return string.find(text, "%f[%a]org") ~= nil or string.find(text, "%f[%a]here%f[%A]") ~= nil or string.find(text, "%f[%a]og%f[%A]") ~= nil
 end
 
+-- "Need some water, not a port": the word port is no request there.
+local function goodsNotPortal(text)
+  local rest, count = string.gsub(string.lower(text), "%f[%a]not?%s+a?n?%s*port[al]*s?%f[%A]", " ")
+  if count == 0 then return nil end
+  local parsed = Parser.Parse(rest)
+  return parsed.supply and not parsed.dest and parsed or nil
+end
+
 function Chat:OnWhisper(msg)
   if ns.Session:IsOpen() and ns.Help.After(msg) then return end
   msg = ofEach(msg)
@@ -365,7 +395,7 @@ function Chat:OnWhisper(msg)
   if ns.Help:Answer(msg) then return end
   if wantsItFree(msg) then return end
   if ns.WalkUp and (ns.WalkUp:OnWhisper(msg) or ns.WalkUp:ChangeOrder(msg) or ns.WalkUp:Generic(msg)) then return end
-  local parsed = Parser.Parse(msg.text)
+  local parsed = goodsNotPortal(msg.text) or Parser.Parse(msg.text)
   local portals = ns.Portals:Any()
   if not portals and not parsed.supply then return end
   local customer = Customers:Find(msg.key)

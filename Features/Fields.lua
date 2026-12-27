@@ -113,7 +113,7 @@ end
 local KINDS = {
   spells = { list = spells, title = L["Your spells"], sure = 0.42 },
   people = { list = people, title = L["Who do you mean?"], sure = 0.34, people = true },
-  bags = { list = items, title = L["In your bags"], sure = 0.42 },
+  bags = { list = items, title = L["In your bags"], sure = 0.42, part = true },
   shop = { list = items, title = L["In your bags"], sure = -1 },
 }
 
@@ -191,6 +191,21 @@ local function heardIn(box, kind)
   if text == "" then return hide() end
   local list = kind.list()
   local heard = ns.Heard.Letters(text)
+  -- "Water", "scroll": in the bags that is a word to search by, and shows all
+  -- that have it. It stays as said, without the full stop.
+  if kind.part then
+    local word = string.gsub(text, "^[%s%p]*(.-)[%s%p]*$", "%1")
+    local with = {}
+    for _, one in ipairs(list) do
+      if #word >= 2 and string.find(string.lower(one.name), string.lower(word), 1, true) then with[#with + 1] = one end
+    end
+    if #with > 0 then
+      put(box, word)
+      if ns.Trace then pcall(ns.Trace.Add, "FIELD", text, word, #with) end
+      for i = #with, MOST + 1, -1 do with[i] = nil end
+      return offer(box, kind, heard, with)
+    end
+  end
   local found = ns.Similar.Rank(ns.Words.Fix(text), list, MOST, kind.people)
   -- Picked by you for these very words before.
   local mine = picks()[heard]

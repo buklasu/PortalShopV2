@@ -76,7 +76,7 @@ local NO_GUESS = set({ "under", "storm", "silver", "thunder" })
 local WATER = set({ "wata", "wotah", "water", "waters", "watter", "watters", "wather", "watr", "wtr", "wate", "wter", "warer", "wattr",
   "watta", "waterr", "wateer", "wtaer", "watre", "woter", "wotah", "agua", "drink", "drinks", "drinkies", "dring", "drnk",
   "mana", "manna", "h2o", "woda", "wody", "wode", "wodka", "wodki", "wodke", "wodyy", "picie", "picia", "pic",
-  "napoj", "napoje", "napojow", "popic", "mane" })
+  "napoj", "napoje", "napojow", "popic", "mane", "liquid", "liquids", "beverage", "beverages", "refreshments" })
 local FOOD = set({ "food", "foods", "foood", "fooood", "fod", "fud", "foodz", "bread", "breads", "bred", "muffin",
   "muffins", "cinnamon", "cinammon", "cinamon", "sourdough", "pumpernickel", "rye", "jedzenie", "jedzenia", "jedzonko",
   "jedzonka", "zarcie", "zarcia", "zarelko", "zarlo", "zarla", "chleb", "chleba", "chlebek", "bulka", "bulki", "bulke",

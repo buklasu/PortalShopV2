@@ -663,9 +663,14 @@ local HOW_LONG = { "how long", "how much longer", "%f[%a]eta%f[%A]", "u there", 
 local AGREE = { "^%s*yes", "^%s*ye[ahps]*%f[%A]", "^%s*yup", "^%s*yep", "^%s*sure", "^%s*ok", "^%s*k+%f[%A]", "^%s*y%s*$", "^%s*pls", "^%s*plz",
   "please", "^%s*inv", "^%s*deal", "coming", "%f[%a]omw%f[%A]", "on my way", "%f[%a]otw%f[%A]", "want it", "take it", "i want", "ill take",
   "i'll take", "^%s*ya%f[%A]", "^%s*perfect", "^%s*bet%f[%A]", "^%s*tak", "^%s*dawaj", "sounds good", "%f[%a]correct", "^%s*right" }
+-- Said with an order alone, before any city: these name the portal.
+local JUST_PORTAL = { "just an? port", "only an? port", "just port", "only port", "just the port", "only the port", "portal only",
+  "port only", "just want an? port", "only want an? port", "just need an? port", "only need an? port", "tylko portal", "sam portal" }
+-- "Should I look for someone else?" still waits for you.
+local STILL_HERE = { "should i", "or do i", "can you make", "can u make", "can you do it", "can u do it" }
 local PORTAL_ONLY = { "just port", "only port", "just the port", "only the port", "no water", "no food", "without water", "without food",
   "skip the water", "skip water", "just uc", "just tb", "just org" }
-local GOODS_ONLY = { "no port", "without port", "dont need port", "don'?t need port", "dont want port", "only water", "just water", "only food",
+local GOODS_ONLY = { "no port", "not an? port", "not port", "not the port", "without port", "dont need port", "don'?t need port", "dont want port", "only water", "just water", "only food",
   "just food", "just the water", "only the water", "just the food" }
 local INVITE = { "^%s*inv", "^%s*re ?inv", "inv me", "invite me", "inv pls", "inv plz", "inv again", "invite pls", "invite again", "try again",
   "inv now", "^%s*invite", "zapros", "party me", "^%s*pt%s*$", "add me" }
@@ -961,6 +966,18 @@ function Counter:Listen(msg)
     note(key).refused = GetTime()
     return hears(msg, L["too expensive for them"])
   end
+  -- "Just a portal" to gold taken for water: no water, and the portal goes on
+  -- as if they had asked for it first.
+  if order and not (customer and customer.dest) and has(text, JUST_PORTAL) and not has(text, GOODS_ONLY) then
+    ns.Supplies:Empty(order)
+    ns.WalkUp.Portal(key)
+    ns.Log.Add("trade", msg.sender, "", L["wants the portal only"])
+    return false
+  end
+  -- "Some water, not a port" to someone who was asked where to.
+  if customer and not customer.dest and not order and parsed.supply and has(text, GOODS_ONLY) and dropPortal(customer) then
+    return false
+  end
   -- One of the two is enough after all.
   if customer and order and customer.dest and (has(text, PORTAL_ONLY) and not has(text, GOODS_ONLY)) then
     ns.Supplies:Empty(order)
@@ -990,7 +1007,7 @@ function Counter:Listen(msg)
     say(msg.sender, "askEach")
     return hears(msg, L["food and water order"])
   end
-  if has(text, NOPE) and not names and not parsed.dest and not tradingWith(key) then
+  if has(text, NOPE) and not has(text, STILL_HERE) and not names and not parsed.dest and not tradingWith(key) then
     forget(key, L["wants nothing any more, dropped"])
     return hears(msg, L["wants nothing any more"])
   end

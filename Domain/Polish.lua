@@ -70,6 +70,7 @@ Polish.WHISPERS = {
   wuHalf = { "Dorzuć {more} i masz pół stacka więcej." },
   wuApart = { "Portal osobno, {price}." },
   wuPortal = { "{amount} to portal. Gdzie lecisz: {options}? Czy wolisz wodę albo żarcie?" },
+  wuEither = { "Mam {amount}. Portal {price}, woda albo żarcie {stackPrice} za stack. Co bierzesz?" },
   addonSorry = { "sorki byku, robie wlasnego addona i jeszcze sie psuje, moj blad" },
   dealNo = { "Sorki, u mnie {price}. Jak za drogo, może inny mag zrobi taniej." },
   wuAuto = { "Leci {goods}, mordo. Wolisz żarcie albo mix? Napisz." },

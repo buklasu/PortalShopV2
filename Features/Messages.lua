@@ -112,6 +112,7 @@ local WHISPERS = {
   wuHalf = { L["Add {more} for half a stack more."] },
   wuApart = { L["A portal is separate, {price}."] },
   wuPortal = { L["{amount} is a portal. Where to: {options}? Or do you want water or food?"] },
+  wuEither = { L["Got {amount}. A portal is {price}, water or food {stackPrice} per stack of 20. Which one would you like?"] },
   wuAuto = { L["Got {amount}: that's {goods}, putting it in now. Want food or a mix instead? Just say so."] },
   wuAsk = { L["Hi! Looking for conjured water or food? It's {stackPrice} for a stack of 20. How many stacks of each would you like? For example \"2 water 1 food\"."] },
   wuReady = { L["Great, {goods} coming right up. That's {total}, accept when you're ready!"] },
@@ -323,7 +324,7 @@ local SPARE = {
 }
 
 local NEW_SPARE = {
-  "wuFree", "wuAuto", "wuHalf", "wuApart", "wuPortal", "wuShort", "wuExtra", "wuOne", "wuMany", "wuTip", "wuAsk", "wuReady", "wuAddMore", "conjureWait",
+  "wuFree", "wuAuto", "wuHalf", "wuApart", "wuPortal", "wuEither", "wuShort", "wuExtra", "wuOne", "wuMany", "wuTip", "wuAsk", "wuReady", "wuAddMore", "conjureWait",
   "helloWater", "helloFood", "helloBoth", "askMoreAny", "askMore", "askKindTotal", "askWhat", "askSplit", "askBoth",
   "askOneOther", "askOne", "orderOffer", "orderSure", "noThanksTip", "gotStacks", "orderShort", "tradeMore",
   "quickWhere", "quickPrice", "supplyAsk", "waterPortal", "notFree", "notFreeSupply", "dealOnce", "shortTrade", "together", "shortTogether", "thanksTip", "tipNote", "blocked", "mineAsk", "groupDeal",
