@@ -722,14 +722,41 @@ end
 -- A long story: the newest part of it, the rest is in the History window.
 local MAX_BUBBLES = 250
 
+function TalkPanel.PaintAlt(talk)
+  local owner = talk and ns.Alts.Of(talk.key)
+  -- Someone on your friends list needs no link.
+  panel.alt:SetShown(talk ~= nil and (owner ~= nil or not ns.Free.OnList(talk.key)))
+  if showing ~= talk then ns.AltPicker.Close() end
+  panel.alt.label:SetText(owner and string.format(L["ALT: %s"], ns.small and ns.Templates.FirstName(owner) or owner) or L["ALT OF..."])
+  UI.Color(panel.alt.label, owner and C.good or C.soft)
+  panel.alt:SetWidth((panel.alt.label:GetStringWidth() or 40) + (ns.small and 8 or 16))
+  TalkPanel.PlaceNameButtons(talk)
+end
+
+-- COPY stands by the name and the alt by the line under it. In the small window
+-- there is no room by the name: there a click on the name itself copies it.
+-- The line is long while you dictate, then the alt is away.
+function TalkPanel.PlaceNameButtons(talk)
+  local small = ns.small
+  panel.copy:ClearAllPoints()
+  panel.alt:ClearAllPoints()
+  if small then
+    panel.copy:SetAllPoints(panel.who)
+  else
+    panel.copy:SetPoint("LEFT", panel.who, "LEFT", math.min(panel.who:GetWidth(), panel.who:GetStringWidth() or 0) + 10, 0)
+  end
+  panel.alt:SetPoint("LEFT", panel.state, "LEFT", math.min(small and 78 or 190, panel.state:GetStringWidth() or 0) + 8, small and -1 or 0)
+  if ns.Voice.Key() ~= nil then panel.alt:Hide() end
+end
+
 local function showTalk(talk)
   bubbles.Reset()
   swapDraft(talk)
   panel.who:SetText(talk and talk.name or L["Pick a conversation"])
   UI.Color(panel.who, talk and classColor(talk.key) or C.dim)
   panel.copy:SetShown(talk ~= nil)
-  panel.copy:SetPoint("LEFT", panel.who, "LEFT", math.min(panel.who:GetWidth(), panel.who:GetStringWidth() or 0) + 10, 0)
   panel.state:SetText(talk and statusOf(talk.key) or "")
+  TalkPanel.PaintAlt(talk)
   panel.quick:SetShown(talk ~= nil)
   showing = talk
   TalkPanel.PaintQuick(talk)
@@ -1883,9 +1910,20 @@ local function build()
   panel.who:SetPoint("TOPLEFT", CHAT_X, -(TOP - 8))
   panel.who:SetWidth(CHAT_WIDTH)
   -- Their name, to paste in the search of the blocked players.
-  panel.copy = UI.Button(panel, UI.Upper(L["Copy"]), 40, 18, C.surface, C.soft)
-  panel.copy.label:SetFont(UI.TITLE_FONT, 11, "")
+  if ns.small then
+    panel.copy = CreateFrame("Button", nil, panel)
+  else
+    panel.copy = UI.Button(panel, UI.Upper(L["Copy"]), 40, 18, C.surface, C.soft)
+    panel.copy.label:SetFont(UI.TITLE_FONT, 11, "")
+  end
   panel.copy:SetScript("OnClick", function() ns.Clip.Copy(panel.who:GetText()) end)
+  -- Whose other character this is. A click links or unlinks.
+  panel.alt = UI.Button(panel, "", 58, 18, C.surface, C.soft)
+  panel.alt.label:SetFont(UI.TITLE_FONT, 11, "")
+  panel.alt:SetScript("OnClick", function()
+    local name = panel.who:GetText()
+    if ns.Alts.Of(ns.Key(name)) then ns.Alts.Unlink(name) else ns.AltPicker.Open(panel, name) end
+  end)
   panel.state = UI.Label(panel, 12, C.soft)
   panel.state:SetPoint("TOPLEFT", panel.who, "BOTTOMLEFT", 0, -3)
   panel.state:SetWidth(CHAT_WIDTH)

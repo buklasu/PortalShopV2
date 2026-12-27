@@ -79,6 +79,7 @@ Features\Log.lua
 Features\Talk.lua
 Features\Test.lua
 Features\Free.lua
+Features\Alts.lua
 Features\Portals.lua
 Features\Session.lua
 Features\Customers.lua
@@ -131,6 +132,7 @@ UI\TradeBox.lua
 UI\MainWindow.lua
 UI\Radar.lua
 UI\Voice.lua
+UI\AltPicker.lua
 UI\TalkPanel.lua
 UI\History.lua
 UI\TavernPanel.lua

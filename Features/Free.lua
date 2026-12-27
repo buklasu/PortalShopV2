@@ -9,6 +9,7 @@ ns.Free = Free
 -- prices.
 
 local guild, friends = {}, {}
+local friendNames = {}
 
 local function base(key)
   return (string.match(key or "", "^([^%-]+)")) or key
@@ -33,13 +34,16 @@ local function readGuild()
 end
 
 local function readFriends()
-  friends = {}
+  friends, friendNames = {}, {}
   local info = C_FriendList
   if not info or not info.GetNumFriends then return end
   local ok, total = pcall(info.GetNumFriends)
   for i = 1, (ok and ns.Number(total)) or 0 do
     local okInfo, friend = pcall(info.GetFriendInfoByIndex, i)
-    if okInfo and friend then add(friends, friend.name) end
+    if okInfo and friend then
+      add(friends, friend.name)
+      friendNames[#friendNames + 1] = ns.Text(friend.name)
+    end
   end
 end
 
@@ -51,8 +55,18 @@ function Free.InGuild(key)
   return has(guild, key)
 end
 
-function Free.IsFriend(key)
+-- On the game's own friends list, by this very name.
+function Free.OnList(key)
   return has(friends, key)
+end
+
+function Free.Names()
+  return friendNames
+end
+
+-- Them, or any of them on another character.
+function Free.IsFriend(key)
+  return has(friends, key) or ns.Alts.Of(key) ~= nil
 end
 
 -- A friend or guild member, whatever they pay: never removed from your group.
@@ -83,7 +97,6 @@ function Free.Give(name, on)
   if customer then customer.agreedPrice = nil end
   local text = on and L["this one is for free"] or L["no longer for free"]
   ns.Log.Add("group", name, "", text)
-  ns.Talk.Add(name, "event", text)
   if on and ns.Group:IsBlocked(key) then ns.Freeload.Pardon(name) end
   ns.Group:UpdateRoster()
 end
