@@ -523,19 +523,28 @@ end
 local function fitTitle(text)
   if text == button.said and button.room == button.saidRoom and not cutOff(button.title) then return end
   button.said, button.saidRoom = text, button.room
-  shrink(button.title, UI.TITLE_FONT, text, ns.small and 21 or 24, 13)
-  -- Still too long: "Crystal Water" says it as well.
+  shrink(button.title, UI.TITLE_FONT, text, ns.small and 21 or 24, 12)
+  -- Still too long: a few points less, or "Crystal Water" says it as well.
   if cutOff(button.title) and string.find(text, "^Conjured ") then
     shrink(button.title, UI.TITLE_FONT, string.gsub(text, "^Conjured ", ""), ns.small and 21 or 24, 13)
   end
 end
 
 local function fitSub(text)
-  if text == button.subSaid and not cutOff(button.sub) then return end
+  if text == button.subSaid and (ns.small and button.sub:CanWordWrap() or not cutOff(button.sub)) then return end
   button.subSaid = text
   local font, size = button.sub:GetFont()
   button.subSize = button.subSize or size
+  if not ns.small then return shrink(button.sub, font, text, button.subSize, 10) end
+  -- The small window: one line, and only what is too long for it takes two.
+  button.sub:SetWordWrap(false)
   shrink(button.sub, font, text, button.subSize, 10)
+  if cutOff(button.sub) then
+    button.sub:SetWordWrap(true)
+    if button.sub.SetMaxLines then button.sub:SetMaxLines(2) end
+    button.sub:SetFont(font, 10, "")
+    button.sub:SetText(text)
+  end
 end
 
 function CastButton.FitTitle()
