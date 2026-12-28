@@ -503,17 +503,45 @@ end
 
 -- gate: "shut" or "slit" when there is nothing to press, otherwise the icon shows.
 -- As big as it fits between the wheel and the radar.
-local function fitTitle(text)
-  if text == button.said then return end
-  button.said = text
-  local size = ns.small and 21 or 24
-  button.title:SetWidth(0)
+-- Right after the game starts the font is not read in yet and every text counts
+-- as short: so it looks again whether the end is cut off.
+local function cutOff(label)
+  if label.IsTruncated and label:IsTruncated() then return true end
+  if label.CanWordWrap and label:CanWordWrap() then return false end
+  return (label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or 0) > button.room + 0.5
+end
+
+local function shrink(label, font, text, size, least)
   repeat
-    button.title:SetFont(UI.TITLE_FONT, size, "")
-    button.title:SetText(text)
+    label:SetFont(font, size, "")
+    label:SetText(text)
+    label:SetWidth(button.room)
     size = size - 1
-  until size < 14 or (button.title:GetStringWidth() or 0) <= button.room
-  button.title:SetWidth(button.room)
+  until size < least or not cutOff(label)
+end
+
+local function fitTitle(text)
+  if text == button.said and button.room == button.saidRoom and not cutOff(button.title) then return end
+  button.said, button.saidRoom = text, button.room
+  shrink(button.title, UI.TITLE_FONT, text, ns.small and 21 or 24, 13)
+  -- Still too long: "Crystal Water" says it as well.
+  if cutOff(button.title) and string.find(text, "^Conjured ") then
+    shrink(button.title, UI.TITLE_FONT, string.gsub(text, "^Conjured ", ""), ns.small and 21 or 24, 13)
+  end
+end
+
+local function fitSub(text)
+  if text == button.subSaid and not cutOff(button.sub) then return end
+  button.subSaid = text
+  local font, size = button.sub:GetFont()
+  button.subSize = button.subSize or size
+  shrink(button.sub, font, text, button.subSize, 10)
+end
+
+function CastButton.FitTitle()
+  if not button then return end
+  if button.said then fitTitle(button.said) end
+  if button.subSaid then fitSub(button.subSaid) end
 end
 
 local function look(icon, title, sub, tint, kind, gate)
@@ -528,7 +556,7 @@ local function look(icon, title, sub, tint, kind, gate)
   if gate ~= "slit" or not button.icon:GetTexture() then button.icon:SetTexture(icon or UI.UNKNOWN_ICON) end
   button.icon:SetDesaturated(faded)
   fitTitle(title)
-  button.sub:SetText(sub)
+  fitSub(sub or "")
   button.kind:SetText(UI.Upper(kind or ""))
   restKind = kind
   UI.Color(button.kind, faded and C.faint or tint)
@@ -782,6 +810,7 @@ function CastButton:Ring()
 end
 
 function CastButton:OnEnable()
+  for _, later in ipairs({ 0.5, 2, 6 }) do C_Timer.After(later, CastButton.FitTitle) end
   self:RegisterMessage(ns.CHANGED, function()
     applyMarkKeys()
     -- Demo has no message of its own.
