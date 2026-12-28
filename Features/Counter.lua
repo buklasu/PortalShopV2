@@ -606,6 +606,11 @@ function Counter.About(order, text)
     order.levels[kind] = best.level == asked and asked or nil
     order.level = nil
   end
+  -- "A stack of 55 waters": the amount is said already.
+  if has(text, { "%f[%a]an? stack", "%f[%a]one stack", "%d+%s*x?%s*stacks?" }) and (order[kind] or 0) > 0 then
+    order.sure = order.sure or {}
+    order.sure[kind] = true
+  end
   local lead = L["It's"]
   if asked then lead = asked <= best.level and L["Yes, it's"] or L["The best I can make is"] end
   local tail = L["How many do you want?"]
@@ -665,6 +670,9 @@ local AGREE = { "^%s*yes", "^%s*ye[ahps]*%f[%A]", "^%s*yup", "^%s*yep", "^%s*sur
   "i'll take", "^%s*ya%f[%A]", "^%s*perfect", "^%s*bet%f[%A]", "^%s*tak", "^%s*dawaj", "sounds good", "%f[%a]correct", "^%s*right" }
 -- Said with an order alone, before any city: these name the portal.
 local JUST_PORTAL = { "just an? port", "only an? port", "just port", "only port", "just the port", "only the port", "portal only",
+  "only wanted an? port", "only wanted port", "just wanted an? port", "just wanted port", "only wanted the port", "just wanted the port",
+  "only want port", "just want port", "only need port", "just need port", "wanted only an? port", "wanted only port", "want only an? port",
+  "want only port", "only asked for an? port", "only asked for port", "chcialem tylko portal", "chce tylko portal",
   "port only", "just want an? port", "only want an? port", "just need an? port", "only need an? port", "tylko portal", "sam portal" }
 -- "Should I look for someone else?" still waits for you.
 local STILL_HERE = { "should i", "or do i", "can you make", "can u make", "can you do it", "can u do it" }
@@ -678,6 +686,10 @@ local THANKS = { thx = true, thanks = true, ty = true, tysm = true, tyvm = true,
   dziekuje = true, you = true, bro = true, man = true, mate = true, brother = true, so = true, much = true, very = true, u = true,
   dude = true, a = true, lot = true, king = true, legend = true, buddy = true, friend = true, sir = true, ["<3"] = true, tx = true }
 local THANK_WORD = { thx = true, thanks = true, ty = true, tysm = true, tyvm = true, thank = true, cheers = true, dzieki = true, dziekuje = true, tx = true }
+
+-- "Have a good one" is no order for one.
+local GOODBYE = { "have a good", "have a nice", "have a great", "good one", "nice one", "great one", "take care", "good luck", "love y?o?u",
+  "^%s*cya", "^%s*bye", "see y?o?u", "safe travels", "happy selling" }
 
 local function onlyThanks(text)
   local any = false
@@ -902,7 +914,8 @@ function Counter:Listen(msg)
   local names = read ~= nil and (read.kinds > 0 or read.number ~= nil)
   local asksNew = parsed.dest ~= nil or parsed.supply ~= nil or names
   local paid = customer ~= nil and customer.paid > 0 and ns.Customers:HasPaid(customer)
-  if onlyThanks(text) then return hears(msg, L["says thanks"]) end
+  if onlyThanks(text) or not parsed.supply and not parsed.dest and not parsed.portal
+    and not has(text, { "%?", "inv", "port", "wait" }) and has(text, GOODBYE) then return hears(msg, L["says thanks"]) end
   if has(text, HOW_LONG) and howLong(msg, customer) then return hears(msg, L["asked how long"]) end
   if has(text, LEFT) and not has(text, NOT_LEFT) and not ns.Group:Has(key) then
     n = note(key)
@@ -1082,6 +1095,7 @@ function Counter.ShortText(name, offered, owed)
     end
     if portal > 0 then return fill(key, "shortPortal", more) end
   end
+  if customer and not order then return fill(key, "shortPortal", more) end
   return fill(key, "shortGoods", more)
 end
 

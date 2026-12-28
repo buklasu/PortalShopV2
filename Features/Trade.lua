@@ -203,6 +203,9 @@ local function tradeNote(trade, done)
   trade.noted = true
   if not done then
     ns.Log.Add("trade", trade.name, "", L["trade cancelled, nothing changed hands"])
+    -- Water that was only guessed from their gold goes with the trade.
+    local guessed = ns.Supplies:Find(ns.Key(trade.name))
+    if guessed and guessed.guess and not guessed.agreed then ns.Supplies:Drop(guessed) end
     return
   end
   local parts = {}

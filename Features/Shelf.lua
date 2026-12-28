@@ -53,6 +53,18 @@ function Shelf.Gone(who, now)
   return now - since > QUIET
 end
 
+-- They wanted a portal, were off the list for another group, and now open a
+-- trade: the gold is for that portal, nothing else is guessed from it.
+function Shelf.Trading(key)
+  local entry = Shelf.Kept(key)
+  if not entry or ns.Customers:Find(key) or ns.Supplies:Find(key) then return nil end
+  kept[key] = nil
+  local customer = ns.Customers:Add(entry.name, "whisper", entry.class)
+  customer.dest = entry.dest or customer.dest
+  customer.replied = true
+  return customer
+end
+
 -- In your group after all, though off the list: a customer again.
 function Shelf.Joined(key)
   local entry = Shelf.Kept(key)

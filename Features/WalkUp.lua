@@ -235,7 +235,9 @@ function WalkUp:Quote()
   -- The price of a portal, or of a few, and not a word: ask, do not guess
   -- water. Gold that is a round number of stacks too is water.
   local portals = ns.db.profile.price > 0 and amount / ns.db.profile.price or 0
-  if portals > 1 and portals <= 4 and portals % 1 == 0 and amount % price ~= 0 and ns.Portals:Any() then
+  -- 40s: nearly a portal, and no round number of stacks either.
+  local nearly = portals < 1 and amount > price and amount % (price / 2) ~= 0
+  if (nearly or portals > 1 and portals <= 4 and portals % 1 == 0 and amount % price ~= 0) and ns.Portals:Any() then
     local text = phrase("wuEither", { amount = money(amount), price = money(ns.db.profile.price), stackPrice = money(price) })
     if text then return whisper(text) end
   end
@@ -771,11 +773,20 @@ end
 -- What you yourself write to someone with an order, from the panel or the
 -- chat box: amounts you name go into the order, and a question you ask
 -- ("how much water?") makes their next bare number count for that kind.
+local EXPLAINS = { "ad+o+n", "%f[%a]bot%f[%A]", "%f[%a]bug", "thought", "tough%s+y?o?u", "my bad", "you gave", "%f[%a]u gave" }
+local function explains(text)
+  local lower = string.lower(text)
+  for _, pattern in ipairs(EXPLAINS) do if string.find(lower, pattern) then return true end end
+  return false
+end
+
 local ASKING = { how = true, many = true, much = true, ile = true }
 function WalkUp.Mine(to, text)
   if not to or not text or not ns.Supplies:On() then return end
   local order = ns.Supplies:Find(ns.Key(to))
   if not order then return end
+  -- "You gave 40 so my addon thought you need water": that explains, orders nothing.
+  if explains(text) then return end
   local said = read(text)
   if not said then return end
   local asking = string.find(text, "%?") ~= nil
@@ -961,6 +972,10 @@ function WalkUp:Start()
   local key = ns.Key(trade.name)
   if ns.Tavern.Owns(key) then return end
   if ns.Customers:Find(key) or ns.Group:IsBlocked(key) or not ns.Test.Allows(key) then return end
+  if ns.Shelf.Trading(key) then
+    ns.Changed()
+    return
+  end
   if ns.Supplies:Find(key) then
     -- They ordered before trading: only their gold is watched.
     state = { name = trade.name, key = key, level = trade.level, wants = "order" }
