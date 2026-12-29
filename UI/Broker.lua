@@ -9,7 +9,7 @@ ns.Broker = Broker
 
 -- BukLasu's face, drawn once for every size: a big picture squeezed into a
 -- small circle turns to noise, so the one nearest to its real size is shown.
-local FACES = { 32, 64, 128, 256 }
+local FACES = { 16, 32, 64, 128, 256 }
 local FACE = ns.MEDIA .. "media\\face"
 local TOOLTIP_TEXT = { 0.95, 0.95, 0.95 }
 local TOOLTIP_HINT = { 0.8, 0.8, 0.8 }
@@ -73,7 +73,7 @@ end
 
 function Broker:FitIcon()
   local ok, pixels = pcall(facePixels)
-  pixels = ok and pixels or FACES[1]
+  pixels = ok and pixels or FACES[2]
   local best = FACES[#FACES]
   for i = #FACES, 1, -1 do
     if FACES[i] >= pixels then best = FACES[i] end
@@ -104,7 +104,7 @@ function Broker:OnEnable()
     type = "data source",
     label = ns.NAME,
     text = self:Text(),
-    icon = FACE .. FACES[1],
+    icon = FACE .. FACES[2],
     OnClick = click,
     OnTooltipShow = tooltip,
   })
