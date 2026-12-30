@@ -158,8 +158,23 @@ function Freeload:Stop()
   ticker = nil
 end
 
+-- You went through a portal yourself, or your screen is loading: everyone
+-- seems to vanish at once then, and that proves nothing about anyone.
+local function youLeft()
+  local here, city = ns.Position("player"), ns.CityOf("player")
+  for _, watch in pairs(watched) do
+    if watch.spot and (not here or here.map ~= watch.spot.map) then return true end
+    if watch.home and watch.home ~= city then return true end
+  end
+  return false
+end
+
 function Freeload:Check()
   local now = GetTime()
+  if youLeft() then
+    watched = {}
+    return self:Stop()
+  end
   for key, watch in pairs(watched) do
     if settled(watch, now) then watched[key] = nil end
   end
@@ -184,7 +199,7 @@ local function watchBuyers(portal, ends, spot)
     local key = name and ns.Key(name)
     if key and not watched[key] and not ns.Customers:Find(key) and boughtSupplies(key) and not inCity(unit, portal) then
       watched[key] = { customer = { name = name, key = key, unit = unit, paid = 0 }, portal = portal, ends = ends,
-        spot = spot, supply = true }
+        spot = spot, home = ns.CityOf("player"), supply = true }
     end
   end
 end
@@ -197,7 +212,8 @@ function Freeload:OnPortalOpened(_, key)
   for _, customer in ipairs(ns.Customers:All()) do
     local old = watched[customer.key]
     if watchable(customer, portal) and not (old and old.jumped) then
-      watched[customer.key] = { customer = customer, portal = portal, ends = ends, spot = spot }
+      watched[customer.key] = { customer = customer, portal = portal, ends = ends, spot = spot,
+        home = ns.CityOf("player") }
     end
   end
   watchBuyers(portal, ends, spot)
@@ -218,7 +234,8 @@ function Freeload:WatchJoiners()
       local key = ns.Portals:IsOpen(customer.dest) and customer.dest or open[1]
       local portal = ns.PortalByKey(key)
       if portal and not inCity(customer.unit, portal) then
-        watched[customer.key] = { customer = customer, portal = portal, ends = now + WATCH_SECONDS, spot = spot }
+        watched[customer.key] = { customer = customer, portal = portal, ends = now + WATCH_SECONDS, spot = spot,
+          home = ns.CityOf("player") }
       end
     end
   end

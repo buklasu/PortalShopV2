@@ -299,6 +299,41 @@ local function settleBoth(trade, customer, amount, value)
   customer.saidThanks = nil
 end
 
+-- A portal sold by hand while the shop is closed: nobody is written to or
+-- invited, but the gold counts. A portal has to open around the trade.
+local OPENED_BEFORE, OPENS_WITHIN = 90, 180
+local MOST_PORTALS = 5
+local byHand, lastPortal = {}, nil
+
+local function countByHand(sale, city)
+  local customer = { name = sale.name, key = ns.Key(sale.name), paid = sale.amount, dest = city }
+  ns.Session:Earn(sale.amount)
+  ns.Session:RecordSale(customer)
+  ns.Log.Add("trade", sale.name, "", string.format(L["paid %s, counted while the shop is closed"], ns.Money.Text(sale.amount)))
+end
+
+local function soldByHand(trade, amount)
+  if ns.Session:IsOpen() or ns.Demo:Active() or ns.TipsOnly() or not trade.name then return end
+  local price = ns.db.profile.price
+  if amount < price * 0.5 or amount > price * MOST_PORTALS or Customers:Find(ns.Key(trade.name)) then return end
+  local sale = { name = trade.name, amount = amount, at = GetTime() }
+  if lastPortal and GetTime() - lastPortal.at <= OPENED_BEFORE then
+    countByHand(sale, lastPortal.city)
+  else
+    byHand[#byHand + 1] = sale
+  end
+end
+
+function Trade:PortalOpened(_, city)
+  lastPortal = { city = city, at = GetTime() }
+  local waiting = byHand
+  byHand = {}
+  if ns.Session:IsOpen() then return end
+  for _, sale in ipairs(waiting) do
+    if GetTime() - sale.at <= OPENS_WITHIN then countByHand(sale, city) end
+  end
+end
+
 local function settle(trade, amount)
   if not ns.Test.AllowsName(trade.name) then return end
   if trade.name and amount > 0 and ns.Group:Redeem(trade.name, amount) then return end
@@ -319,6 +354,7 @@ local function settle(trade, amount)
     amount = amount - forGoods
     if customer and amount <= 0 and not Customers:HasPaid(customer) then ns.Messages:Reply(customer, "short", 5) end
   end
+  if Trade.Items(goods) == 0 then soldByHand(trade, amount) end
   credit(trade.name, amount)
 end
 
@@ -547,6 +583,7 @@ function Trade:UI_ERROR_MESSAGE(_, ...)
 end
 
 function Trade:OnEnable()
+  self:RegisterMessage(ns.PORTAL_OPENED, "PortalOpened")
   self:RegisterEvent("TRADE_SHOW")
   self:RegisterEvent("TRADE_MONEY_CHANGED", "MoneyChanged")
   self:RegisterEvent("TRADE_ACCEPT_UPDATE")

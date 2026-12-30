@@ -1046,6 +1046,7 @@ L["Guild & friends"] = true
 L["paid %s for food and water"] = true
 L["got food and water for free"] = true
 L["trade cancelled, nothing changed hands"] = true
+L["paid %s, counted while the shop is closed"] = true
 L["got %s"] = true
 L["gave %s"] = true
 L["nothing changed hands"] = true

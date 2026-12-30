@@ -426,6 +426,12 @@ function Chat:OnWhisper(msg)
       if ns.Group:Invite(customer, true) then log("whisper", msg.sender, msg.text, L["invited again"]) end
     end
   end
+  -- They invited you and only want food or water: no portal customer at all.
+  if customer and customer.fromInvite and not customer.dest and customer.paid <= 0 and parsed.supply and supplyOnly(parsed)
+    and not parsed.portal then
+    Customers:Drop(customer)
+    customer = nil
+  end
   if answersOrder(customer, parsed, msg) then return orderAnswer(msg) end
   -- You are talking to them yourself: "no only water" answers you, it is not
   -- a new order. One that names an amount still is.

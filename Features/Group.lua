@@ -512,6 +512,12 @@ local function settle(customer, present)
   elseif (status == "joined" or status == "paid") and (tookOpen(customer) or wentAnyway(customer)) then
     return
   elseif status == "joined" or status == "paid" then
+    -- Bought food or water and never named a city: nothing is owed.
+    if customer.paid <= 0 and not customer.dest and ns.Supplies.PaidFor(customer.key) then
+      ns.Log.Add("group", customer.name, "", L["done"])
+      Customers:Drop(customer)
+      return
+    end
     local unpaid = customer.paid <= 0 and not ns.TipsOnly()
     Customers:SetStatus(customer, unpaid and "unpaid" or "left")
     if not unpaid and Customers:HasPaid(customer) then ns.Help.Owe(customer) end

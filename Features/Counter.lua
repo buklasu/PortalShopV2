@@ -688,7 +688,7 @@ local THANKS = { thx = true, thanks = true, ty = true, tysm = true, tyvm = true,
 local THANK_WORD = { thx = true, thanks = true, ty = true, tysm = true, tyvm = true, thank = true, cheers = true, dzieki = true, dziekuje = true, tx = true }
 
 -- "Have a good one" is no order for one.
-local GOODBYE = { "have a good", "have a nice", "have a great", "good one", "nice one", "great one", "take care", "good luck", "love y?o?u",
+local GOODBYE = { "^%s*np%f[%A]", "no problem", "no worries", "funny", "^%s*a?ha[ha]+", "^%s*lo+l", "^%s*lmao", "have a good", "have a nice", "have a great", "good one", "nice one", "great one", "take care", "good luck", "love y?o?u",
   "^%s*cya", "^%s*bye", "see y?o?u", "safe travels", "happy selling" }
 
 local function onlyThanks(text)
@@ -915,7 +915,7 @@ function Counter:Listen(msg)
   local asksNew = parsed.dest ~= nil or parsed.supply ~= nil or names
   local paid = customer ~= nil and customer.paid > 0 and ns.Customers:HasPaid(customer)
   if onlyThanks(text) or not parsed.supply and not parsed.dest and not parsed.portal
-    and not has(text, { "%?", "inv", "port", "wait" }) and has(text, GOODBYE) then return hears(msg, L["says thanks"]) end
+    and not has(text, { "%?", "%d", "inv", "port", "wait" }) and has(text, GOODBYE) then return hears(msg, L["says thanks"]) end
   if has(text, HOW_LONG) and howLong(msg, customer) then return hears(msg, L["asked how long"]) end
   if has(text, LEFT) and not has(text, NOT_LEFT) and not ns.Group:Has(key) then
     n = note(key)
@@ -988,7 +988,7 @@ function Counter:Listen(msg)
     return false
   end
   -- "Some water, not a port" to someone who was asked where to.
-  if customer and not customer.dest and not order and parsed.supply and has(text, GOODS_ONLY) and dropPortal(customer) then
+  if customer and not customer.dest and parsed.supply and has(text, GOODS_ONLY) and dropPortal(customer) then
     return false
   end
   -- One of the two is enough after all.

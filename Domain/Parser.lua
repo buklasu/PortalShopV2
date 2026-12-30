@@ -176,7 +176,14 @@ end
 local TIME = set({ "sec", "secs", "second", "seconds", "min", "mins", "minute", "minutes", "minutka", "minutki", "minuty",
   "minut", "hour", "hours", "hr", "hrs", "moment", "moments", "sek", "sekund", "sekundy", "sekunde" })
 
+-- "55water", "2food": the amount or level and the goods are two words.
+local GLUED = { "water", "waters", "wate", "wat", "food", "foods", "drink", "drinks", "bread", "rolls", "stack", "stacks", "stak", "staks" }
+for i, word in ipairs(GLUED) do GLUED[word] = i end
+
 function Parser.WithoutTimes(text)
+  text = string.gsub(text, "%f[%w](%d+)(%a+)%f[%A]", function(number, word)
+    if GLUED[string.lower(word)] then return number .. " " .. word end
+  end)
   return (string.gsub(text, "%f[%w]%d+%s*(%a+)%f[%A]", function(word)
     if TIME[string.lower(word)] then return " " end
   end))
@@ -442,7 +449,9 @@ function Parser.Parse(message)
     elseif not key and (NEAR[word] or slip(word)) then
       local before, after = words[i - 1], words[i + 1]
       if #words == 1 or LEAD_IN[before] or PORTAL[before] or POLITE[after] or PORTAL[after]
-        or i == 1 and result.supply then key = NEAR[word] or slip(word) end
+        or i == 1 and result.supply or Parser.Here and cities[i - 1] and cities[i - 1] == Parser.Here() then
+        key = NEAR[word] or slip(word)
+      end
     end
     local town = townAt(words, i)
     if town then
@@ -468,6 +477,15 @@ function Parser.Parse(message)
       if ORIGIN[words[i - 1]] or (LEAD_IN[words[i + 1]] and onward and onward ~= key) then
         result.origin = key
         if onward and onward ~= key then result.portal = true end
+      end
+    end
+  end
+  -- "Portal OG UD", said in Orgrimmar: from where you both are, to the other.
+  if not result.origin and result.portal and Parser.Here then
+    for i = 1, #words - 1 do
+      if cities[i] and cities[i + 1] and cities[i] ~= cities[i + 1] and cities[i] == Parser.Here() then
+        result.origin = cities[i]
+        break
       end
     end
   end

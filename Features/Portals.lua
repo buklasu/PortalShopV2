@@ -244,6 +244,10 @@ function Portals:OnPortalsChanged()
 end
 
 function Portals:OnEnable()
+  ns.Parser.Here = function()
+    local here = Portals:Here()
+    return type(here) == "table" and here.key or here
+  end
   self:Refresh()
   self:RegisterEvent("UNIT_SPELLCAST_START")
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
