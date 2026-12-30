@@ -118,7 +118,7 @@ end
 
 local function versionText()
   if ns.IsDevBuild() then return L["Development build"] end
-  return string.format(L["Version %s"], ns.AddonVersion())
+  return string.format(L["Version %s"], ns.AddonVersion() .. " " .. ns.BUILD)
 end
 
 local function buildSideFoot()

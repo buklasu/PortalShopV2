@@ -39,7 +39,7 @@ local startAt = 0
 -- One line for the last trade: seconds since it opened, and what happened.
 local function log(...)
   note(...)
-  if not (ns.db and ns.db.global) then return end
+  if not (ns.db and ns.db.global) or ns.db.profile.trace == false then return end
   local list = ns.db.global.deckLog or {}
   ns.db.global.deckLog = list
   local parts = {}

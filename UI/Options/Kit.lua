@@ -304,6 +304,10 @@ end
 
 -- How big the logs are, and the only way they are ever cleared: two clicks.
 local SURE_FOR = 5
+local DETAILS = {
+  key = "trace", text = L["Detailed log"],
+  hint = L["Every step the shop takes, second by second, for finding out what went wrong. It is what grows the most. Off: conversations, trades and the shop's own log are still kept."],
+}
 
 function Kit.Logs(column)
   column:Card(L["Conversations and logs"], function(inner)
@@ -312,8 +316,9 @@ function Kit.Logs(column)
     local button = UI.Button(inner.parent, L["Clear the logs"], 170, 30, C.surface, C.text)
     button:SetPoint("TOPLEFT", inner.x, -inner:Take(34))
     local note = inner:Caption("", C.dim, Kit.COLUMN)
-    note:SetText(L["Nothing is deleted by itself. Send them from Decky before you clear them."])
+    note:SetText(L["Only the last 2 days are kept. Older ones go by themselves when you log in."])
     inner:Take(36)
+    inner:Switch(DETAILS)
     local armedAt
     local function show()
       line:SetText(string.format(L["Size now: %s"], ns.Logs.Text()))

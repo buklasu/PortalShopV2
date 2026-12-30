@@ -47,6 +47,7 @@ local function tooltip(self)
   addLine(self, L["Right-click for earnings"], TOOLTIP_HINT)
   addLine(self, "Shift-click for Inn Finder", TOOLTIP_HINT)
   addLine(self, L["Drag to move this button"], TOOLTIP_FAINT)
+  addLine(self, string.format(L["Version %s"], ns.AddonVersion() .. " " .. ns.BUILD), TOOLTIP_FAINT)
 end
 
 local function click(_, mouse)

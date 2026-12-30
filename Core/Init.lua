@@ -4,6 +4,7 @@ local PortalShop = LibStub("AceAddon-3.0"):NewAddon(ADDON, "AceEvent-3.0", "AceT
 
 ns.addon = PortalShop
 ns.NAME = ADDON
+ns.BUILD = "test"   -- a release writes its own number here, see auto-release.yml
 ns.L = LibStub("AceLocale-3.0"):GetLocale(ADDON)
 ns.MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 ns.RUNE_ITEM = 17032
@@ -33,6 +34,6 @@ function PortalShop:OnEnable()
   local own = ns.UnitFullName("player")
   ns.playerKey = own and ns.Key(own) or ""
   ns.playerName = own or ""
-  local version = ns.IsDevBuild() and ns.L["development build"] or ns.AddonVersion()
+  local version = ns.IsDevBuild() and ns.L["development build"] or ns.AddonVersion() .. " " .. ns.BUILD
   ns.Print(string.format(ns.L["%s loaded. Type /pshop2 to open the window."], version))
 end

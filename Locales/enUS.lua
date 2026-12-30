@@ -1487,7 +1487,7 @@ L["You still have another invite or group. Leave it and whisper me, I'll invite 
 L["Not the level {level} one, but I can make {kind} for your level. Same price for every level, {stackPrice} a stack."] = true
 L["Sure, portal to {city} is {price}, I can open it right away. If you have another invite or group, leave it and whisper me, I'll invite you."] = true
 L["Hi! Portal to {city} is {price}, I can open it right away. If you have another invite or group, leave it and whisper me, I'll invite you."] = true
-L["Your Taxi Portal logs are %s. Loading may get slower. You can clear them in Options, nothing is deleted by itself."] = true
+L["Your Taxi Portal logs are %s. Loading may get slower. You can clear them in Options."] = true
 L["waits for your yes or no"] = true
 L["you sent it"] = true
 L["you said no, not sent"] = true
@@ -1501,14 +1501,16 @@ L["No"] = true
 L["Yes"] = true
 L["Send this to %s?"] = true
 L["Yes or no: %d"] = true
-L["Clears the list. Everything stays in History. Click twice to confirm."] = true
+L["Clears the list. The last 2 days stay in History. Click twice to confirm."] = true
 L["Water ready to sell, stacks"] = true
 L["Food ready to sell, stacks"] = true
 L["Conversations and logs"] = true
 L["Clear the logs"] = true
-L["Nothing is deleted by itself. Send them from Decky before you clear them."] = true
+L["Only the last 2 days are kept. Older ones go by themselves when you log in."] = true
 L["Size now: %s"] = true
 L["Sure? Click again"] = true
+L["Detailed log"] = true
+L["Every step the shop takes, second by second, for finding out what went wrong. It is what grows the most. Off: conversations, trades and the shop's own log are still kept."] = true
 
 L["Hi! Portals are {price}: {cities}. If you have another invite or group, leave it and whisper me the city, I'll invite you."] = true
 

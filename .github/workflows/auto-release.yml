@@ -39,7 +39,11 @@ jobs:
       - name: Package
         run: |
           zip="$RUNNER_TEMP/$ADDON-$RELEASE_TAG.zip"
-          git archive --format=zip --prefix="$ADDON/" -o "$zip" HEAD
+          # The build number, shown in the game. Not in the .toc: that would ask for a game restart every time.
+          sed -i "s/^ns.BUILD = \"[^\"]*\"/ns.BUILD = \"buklasu${GITHUB_RUN_NUMBER}\"/" Core/Init.lua
+          grep -q "^ns.BUILD = \"buklasu${GITHUB_RUN_NUMBER}\"" Core/Init.lua
+          git add Core/Init.lua
+          git archive --format=zip --prefix="$ADDON/" -o "$zip" "$(git write-tree)"
           echo "ZIP=$zip" >> "$GITHUB_ENV"
 
       - name: Publish release
@@ -47,5 +51,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash .github/scripts/release_notes.sh "$ZIP" "$RELEASE_TAG" "$ADDON" "$RUNNER_TEMP/notes.md"
-          gh release create "$RELEASE_TAG" "$ZIP" --title "PortalShop BukLasu $RELEASE_TAG" \
+          gh release create "$RELEASE_TAG" "$ZIP" --title "Taxi Portal $RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" --latest

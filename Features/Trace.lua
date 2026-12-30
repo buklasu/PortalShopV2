@@ -53,7 +53,11 @@ local function groupLine()
 end
 
 function Trace:OnEnable()
-  C_Timer.After(10, function() pcall(ns.Logs.Look) end)
+  C_Timer.After(10, function()
+    local ok, problem = pcall(ns.Logs.Prune, time())
+    if not ok then add("PRUNE-ERROR", problem) end
+    pcall(ns.Logs.Look)
+  end)
   wrap("Invite", "INVITE")
   wrap("Uninvite", "KICK")
   wrap("MakeRaid", "MAKE-RAID")
