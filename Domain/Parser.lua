@@ -14,6 +14,7 @@ local PORTAL = set({ "port", "ports", "portal", "portals", "porting", "teleport"
 local PORTAL_TYPO = set({ "prot", "prots", "potr", "poart", "prt", "portt", "poort", "pport", "portl", "portla",
   "protal", "protals", "potal", "portel", "portale", "portin", "portn" })
 local MAGE = set({ "mage", "mages" })
+local SPEC = set({ "frost", "fire", "arcane", "aoe", "dps", "boost", "boosting", "tank" })
 local BUY_STRONG = set({ "wtb", "lf", "need", "looking", "buying", "buy" })
 local BUY_WEAK = set({ "any", "anyone", "anybody", "someone", "can", "could", "pls", "plz", "please", "pay", "paying",
   "tip", "tipping", "want", "get" })
@@ -410,7 +411,14 @@ local function readSignals(result, words, text, message)
   local chatter = 0
   for i, word in ipairs(words) do
     local contact = word == "dm" and words[i + 1] == "me"
-    if MAGE[word] then result.mage = true end
+    if MAGE[word] then
+      result.mage = true
+      -- "Any frost mage 47+?": a mage to play with, not one to buy from.
+      local level = tonumber(words[i + 1])
+      if (SPEC[words[i - 1]] or level and level >= 10) and not result.portal and not result.supply and not named then
+        result.group = true
+      end
+    end
     if ASK[word] then result.ask = true end
     if TIP[word] then result.tip = true end
     if POLITE[word] then result.polite = true end
@@ -453,6 +461,8 @@ function Parser.Parse(message)
         key = NEAR[word] or slip(word)
       end
     end
+    -- "225 and under", "under 225": an amount, not Undercity.
+    if word == "under" and (tonumber(words[i + 1]) or (words[i - 1] == "and" or words[i - 1] == "or") and tonumber(words[i - 2])) then key = nil end
     local town = townAt(words, i)
     if town then
       townIndex, townKey = townIndex or i, townKey or town

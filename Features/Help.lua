@@ -441,7 +441,38 @@ end
 local NO_COME = { "come get", "come for me", "come to me", "pick me up", "port me back", "get me back", "bring me back", "take me back",
   "can u come", "can you come", "u come", "wroc po", "przyjdz" }
 local REFUND = { "gold back", "money back", "refund", "give me my", "oddaj", "zwrot" }
+local COMING = { "tp back", "teleport back", "port back", "coming back", "come back", "be back", "brb", "on my way", "hearth", "way back", "running back", "fly back",
+  "flying back" }
 local BACK = { "im back", "i'm back", "back in org", "am back", "again", "one more time", "wrocilem", "jestem z powrotem" }
+
+-- Back on their own: once more, and free this once.
+local function onceMore(entry, name, class)
+  local customer = ns.Customers:Find(entry.key) or ns.Customers:Add(name, "whisper", class)
+  entry.again = true
+  went[entry.key] = nil
+  customer.dest, customer.agreedPrice, customer.paid, customer.tipThanked = entry.dest, 0, 0, true
+  customer.replied, customer.onceMore, customer.asked = true, entry, nil
+  ns.Counter.Say(name, "wrongAgain", { city = ns.PortalByKey(entry.dest).name })
+  if ns.Group:Has(entry.key) then ns.Group:UpdateRoster() else ns.Group:Invite(customer, true) end
+  ns.Changed()
+end
+
+-- They invite you after the wrong portal: that is about the one they paid for.
+function Help.InvitesAfterWrong(name, class)
+  local entry = Help.Went(ns.Key(name))
+  if not entry or not entry.told or entry.mine or entry.again or entry.arrived or not ns.Portals:Get(entry.dest) then return false end
+  onceMore(entry, name, class)
+  ns.Log.Add("invite", name, "", L["back after the wrong portal, free this time"])
+  return true
+end
+
+-- Joined, but still in the other city: the free one waits for them.
+function Help.NotBackYet(customer)
+  local entry = customer.onceMore
+  if not entry then return end
+  entry.again = nil
+  went[entry.key] = entry
+end
 
 -- What they write after the wrong portal. True when that is dealt with.
 local function afterWrong(msg, entry)
@@ -462,19 +493,16 @@ local function afterWrong(msg, entry)
     ns.Counter.Say(msg.sender, "wrongNoRefund")
     return note(L["wrong portal: wants the gold back"])
   end
-  local asks = parsed.dest == entry.dest or has(text, BACK) and parsed.dest == nil
-  if asks and not entry.again and not Help.SaysWrong(msg.text) and ns.Portals:Get(entry.dest) then
-    -- Back on their own: once more, and free this once.
-    entry.again = true
-    went[msg.key] = nil
-    customer = customer or ns.Customers:Add(msg.sender, "whisper", msg.class)
-    customer.dest, customer.agreedPrice, customer.paid, customer.tipThanked = entry.dest, 0, 0, true
-    customer.replied = true
-    ns.Counter.Say(msg.sender, "wrongAgain", { city = ns.PortalByKey(entry.dest).name })
-    if ns.Group:Has(msg.key) then ns.Group:UpdateRoster() else ns.Group:Invite(customer, true) end
-    ns.Changed()
+  -- "Im back, i clicked the TB portal": the city they went to by mistake is no
+  -- new wish.
+  local back = has(text, BACK)
+  local asks = parsed.dest == entry.dest or back and (parsed.dest == nil or parsed.dest == entry.there)
+    or parsed.invite and parsed.dest == nil
+  if asks and not entry.again and (back or not Help.SaysWrong(msg.text)) and ns.Portals:Get(entry.dest) then
+    onceMore(entry, msg.sender, msg.class)
     return note(L["back after the wrong portal, free this time"])
   end
+  if not entry.again and has(text, COMING) then return note(L["on the way back after the wrong portal"]) end
   return false
 end
 

@@ -372,6 +372,7 @@ end
 -- "im in org now": they made it, whatever was said a moment ago.
 local function isHere(text)
   text = string.lower(text or "")
+  if string.find(text, "%f[%a]i?'?a?m back%f[%A]") then return true end
   return string.find(text, "%f[%a]org") ~= nil or string.find(text, "%f[%a]here%f[%A]") ~= nil or string.find(text, "%f[%a]og%f[%A]") ~= nil
 end
 
@@ -407,6 +408,12 @@ function Chat:OnWhisper(msg)
   local ignored = not customer and ns.Leads.IgnoredBy(msg.text)
   if ignored then
     log("whisper", msg.sender, msg.text, ignored)
+    return
+  end
+  -- "Im doing lockpick, not portals": no request at all.
+  if not customer and not parsed.dest and not parsed.supply and not parsed.buyStrong
+    and string.find(string.lower(msg.text), "%f[%a]not?%s+a?n?%s*port[al]*s?%f[%A]") and not string.find(msg.text, "?", 1, true) then
+    log("whisper", msg.sender, msg.text, L["says it is not about a portal"])
     return
   end
   if parsed.summon then return summonWhisper(customer, msg) end
@@ -523,7 +530,10 @@ function Chat:PARTY_INVITE_REQUEST(_, sender, ...)
   sender = ns.Text(sender)
   if not sender or ns.Tavern.Owns(ns.Key(sender)) or not ns.Test.AllowsName(sender) then return end
   ns.DeclineInvite()
-  C_Timer.After(INVITE_WAIT, function() answerInvite(sender, class) end)
+  C_Timer.After(INVITE_WAIT, function()
+    if ns.Session:IsOpen() and ns.Help.InvitesAfterWrong(sender, class) then return end
+    answerInvite(sender, class)
+  end)
 end
 
 local BUSY = ns.SystemPattern("ERR_ALREADY_IN_GROUP_S")

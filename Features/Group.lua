@@ -464,6 +464,7 @@ local function wrongCity(customer)
   if pickUp(customer, told, placed) then return false end
   reply(customer, "wrongCity", 60)
   farAt[customer.key] = GetTime()
+  ns.Help.NotBackYet(customer)
   if ns.db.profile.autoKick then queueKick(customer) end
   if ns.db.global.blocked[customer.key] then
     Customers:Drop(customer)

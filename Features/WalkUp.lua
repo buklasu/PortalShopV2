@@ -309,6 +309,8 @@ local function read(text)
   if ns.Parser.WantsEnchant(text) then return nil end
   local words = {}
   local plain = ns.Parser.WithoutTimes(string.lower(ns.Polish.Ascii(text)))
+  -- "120 for 50": the second number is the price they offer.
+  plain = string.gsub(plain, "(%d[%d%s]*%a*%s*)for%s+%d+%s*[%?%!%.]*%s*$", "%1")
   -- Money and hearts are no amounts: "ill pay 1g for 2 water", "<3".
   plain = string.gsub(plain, "[<:;]+3+", " ")
   plain = string.gsub(plain, "%f[%w]%d+%s*[gs]%f[%A]", " ")
@@ -325,7 +327,9 @@ local function read(text)
   local after = false
   for at, word in ipairs(words) do
     if kindOf(word) then
-      after = not count(words[at - 1] or "") and count(words[at + 1] or "") ~= nil
+      -- "water 55 plx": the level, no amount.
+      local level = LEVELS[tonumber(words[at + 1] or "") or 0] and tonumber(words[at + 1]) >= 35 and not STACKS[words[at + 2] or ""]
+      after = not level and not count(words[at - 1] or "") and count(words[at + 1] or "") ~= nil
       break
     end
   end
