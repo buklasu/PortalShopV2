@@ -51,7 +51,9 @@ local function free(entry)
   for _, slot in pairs(run.placed) do
     if slot.item == entry.item then placed = placed + slot.count end
   end
+  local trade = ns.Trade:Current()
   return ns.ItemCount(entry.item) - placed - ns.Stock.Reserve(entry)
+    - ns.Conjure.Held(entry, trade and trade.name and ns.Key(trade.name))
 end
 
 local function pick(kind, level, floor, chunk)
@@ -181,6 +183,7 @@ function Dispense:Step()
     run.waiting = true
     run.short = ns.Stock.Wanted(missing, ns.Conjure.LevelOf(order, missing)) ~= nil
     warnMissing(trade, order, missing)
+    ns.Counter.NotYet(order)
     return
   end
   self:Stop()
@@ -198,7 +201,8 @@ end
 -- as can go, a whole or a half stack, goes back in.
 local GUARD_DELAY = 0.25
 local GUARD_TRIES = 12
-local guard
+local TELL_KEEP = 300        -- said once, not at every trade
+local guard, toldKeep
 
 local function inTrade(item)
   local sum, last, size, empty = 0, nil, 0, nil
@@ -223,8 +227,8 @@ local function guardKind(kind)
   local room = ns.ItemCount(entry.item) - keep - sum
   if room < 0 then
     guard.back[kind] = piece(room + size)
-    if not guard.told then
-      guard.told = true
+    if not guard.told and (not toldKeep or GetTime() - toldKeep > TELL_KEEP) then
+      guard.told, toldKeep = true, GetTime()
       ns.Notify(string.format(kind == "water" and L["%d water stays with you. Make more before you give another stack."]
         or L["%d food stays with you. Make more before you give another stack."], keep), "warn", 8)
     end
@@ -292,7 +296,8 @@ end
 
 function Dispense:BAG_UPDATE_DELAYED()
   if not run or not run.waiting or run.timer then return end
-  run.waiting = false
+  -- A new stack came: a fresh count of tries, or a long order stops half full.
+  run.waiting, run.steps = false, 0
   self:Next(STEP)
 end
 

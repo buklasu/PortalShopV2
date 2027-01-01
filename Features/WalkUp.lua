@@ -308,7 +308,7 @@ end
 local function read(text)
   if ns.Parser.WantsEnchant(text) then return nil end
   local words = {}
-  local plain = ns.Parser.WithoutTimes(string.lower(ns.Polish.Ascii(text)))
+  local plain = ns.Parser.WithoutTimes(ns.Parser.Stacks(ns.Polish.Ascii(text)))
   -- "120 for 50": the second number is the price they offer.
   plain = string.gsub(plain, "(%d[%d%s]*%a*%s*)for%s+%d+%s*[%?%!%.]*%s*$", "%1")
   -- Money and hearts are no amounts: "ill pay 1g for 2 water", "<3".
@@ -777,7 +777,8 @@ end
 -- What you yourself write to someone with an order, from the panel or the
 -- chat box: amounts you name go into the order, and a question you ask
 -- ("how much water?") makes their next bare number count for that kind.
-local EXPLAINS = { "ad+o+n", "%f[%a]bot%f[%A]", "%f[%a]bug", "thought", "tough%s+y?o?u", "my bad", "you gave", "%f[%a]u gave" }
+local EXPLAINS = { "ad+o+n", "%f[%a]bot%f[%A]", "%f[%a]bug", "thought", "tough%s+y?o?u", "my bad", "you gave", "%f[%a]u gave",
+  "%d%d%d%d", "%f[%a]ppl", "people", "take%s+time", "takes%s+time", "moment", "%f[%a]busy" }
 local function explains(text)
   local lower = string.lower(text)
   for _, pattern in ipairs(EXPLAINS) do if string.find(lower, pattern) then return true end end
@@ -1049,6 +1050,11 @@ function WalkUp:Recheck()
   local room = ns.TRADE_SLOTS - ns.Supplies:Stacks(order)
   local more = math.min(room, math.floor((amount - value) / price))
   if more <= 0 then return end
+  -- More orders than water: no more of it for anyone.
+  if ns.Conjure.Rush() then
+    whisper(phrase("noMore", { amount = money(amount), goods = goods, total = money(value) }))
+    return
+  end
   state.more = more
   whisper(phrase("tradeMore", { amount = money(amount), stacks = stacksWord(more) }))
 end

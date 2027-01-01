@@ -5,6 +5,7 @@ local Supplies = ns.addon:NewModule("Supplies", "AceTimer-3.0")
 ns.Supplies = Supplies
 
 local MAX_ORDERS = 40
+local HALF = 10
 local TICK_EVERY = 5
 local EXPIRY = { whisper = 600, channel = 180 }
 local DEFAULT_EXPIRY = 600
@@ -252,7 +253,8 @@ function Supplies:Deliver(order, given)
   local any = false
   for _, kind in ipairs(ns.Conjured.KINDS) do
     local left = Supplies.Items(order, kind) - (given[kind] or 0)
-    if left > 0 then
+    -- Only whole and half stacks are sold: a few pieces short is no debt.
+    if left >= HALF then
       local rest = left % ns.Conjured.STACK
       order[kind] = math.floor(left / ns.Conjured.STACK)
       order.extra = order.extra or {}
@@ -296,6 +298,7 @@ function Supplies:Due(key, goods, over)
   for _, kind in ipairs(ns.Conjured.KINDS) do
     left = left + math.max(0, Supplies.Items(order, kind) - (goods[kind] or 0))
   end
+  if left < HALF then return 0 end
   local worth = ns.Conjured.Value(left, self:Price(key))
   if worth <= 0 or over < math.min(worth, self:Price(key)) then return 0 end
   return math.min(worth, over)
@@ -387,9 +390,9 @@ function Supplies:Tick()
       order.hidden = true
       ns.Changed()
     end
-    if order.making and order.agreed and ns.Conjure.Missing(order) < ns.Conjured.STACK then
+    if order.making and (order.agreed or order.toldLater) and ns.Conjure.Missing(order) <= 0 then
       order.making, order.notInvited = nil, nil
-      order.since = now
+      order.since, order.promised = now, now
       if order.key ~= trading and ns.Counter.Plain(order.key) then ns.Counter.Say(order.name, "goodsReady") end
     end
     local waiting = not ns.Group:Has(order.key) and order.key ~= trading

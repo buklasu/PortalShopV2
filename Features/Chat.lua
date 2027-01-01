@@ -477,6 +477,10 @@ function Chat:OnCustomerChat(customer, msg, where)
 end
 
 function Chat:OnGroup(msg)
+  -- A water buyer who wants a portal too: the same as in a whisper.
+  if not Customers:Find(msg.key) and ns.Supplies:Find(msg.key) and Parser.Parse(msg.text).dest then
+    return self:OnWhisper(msg)
+  end
   if ns.Counter:Listen(msg) then return end
   if Customers:Find(msg.key) and ns.Rivals:Heard(msg, "group") then return end
   if ns.Help:Answer(msg) then return end

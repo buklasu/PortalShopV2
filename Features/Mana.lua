@@ -16,10 +16,15 @@ local DRINK_SECONDS = 30
 local SHORTEST = 2           -- anything shorter is the global cooldown
 -- "Drink", one spell for every rank of water.
 local DRINKS = { 430, 431, 432, 1133, 1135, 1137, 22734, 10250, 24355, 25696, 26261, 27089, 43182 }
+-- Mana a second from each of them.
+local GIVES = { [430] = 8, [431] = 21, [432] = 35, [1133] = 50, [1135] = 66, [1137] = 98, [22734] = 140, [10250] = 140 }
+local GIVES_LEAST = 98
+local SETTLE = 2             -- the first of it comes a moment after you sit down
+local EVOCATION_LASTS = 10
 
 local evokedAt, drankAt
 local evoking = false
-local last
+local last, traced
 
 local function on()
   return ns.db.profile.manaWheel ~= false
@@ -56,7 +61,7 @@ local function lasts(aura)
   return math.max(0, ends - GetTime())
 end
 
-local drinkLeft
+local drinkLeft, drinkGives
 function Mana.DrinkLeft()
   return drinkLeft
 end
@@ -102,7 +107,7 @@ function Mana.Drinking()
     for _, spell in ipairs(DRINKS) do
       local ok, aura = pcall(read, spell)
       if ok and not ns.IsSecret(aura) and aura then
-        drinkLeft = lasts(aura)
+        drinkLeft, drinkGives = lasts(aura), GIVES[spell]
         return true
       end
     end
@@ -122,7 +127,30 @@ function Mana.Eating()
 end
 
 function Mana.Evoking()
+  -- Its end was missed: it never lasts this long.
+  if evoking and evokedAt and GetTime() - evokedAt > EVOCATION_LASTS then evoking = false end
   return evoking
+end
+
+-- A drink is worth it only when it lasts. Seconds still to sit before there is
+-- enough for all that waits to be made, and how many stacks that is; nil when it
+-- is enough, or when someone has paid for a portal.
+function Mana.Hold(spell)
+  if not sipping or Mana.Full() then return nil end
+  local portal = ns.Customers:Next()
+  if portal and portal.spell == spell then return nil end
+  local casts, stacks = 0, 0
+  for _, need in ipairs(ns.Conjure.Needs()) do
+    casts = casts + math.ceil(need.missing / 10)
+    stacks = stacks + math.ceil(need.missing / ns.Conjured.STACK)
+  end
+  local cost = Mana.Cost(spell)
+  if casts == 0 or type(cost) ~= "number" or ns.IsSecret(cost) then return nil end
+  local need = casts * cost / (drinkGives or GIVES_LEAST) + SETTLE
+  local left = need - (GetTime() - sipping)
+  if drinkLeft then left = math.min(left, drinkLeft) end
+  if left <= 0 then return nil end
+  return left, stacks
 end
 
 local function evocationReady()
@@ -169,8 +197,12 @@ function Mana.Step(spell)
   local portal = ns.Portals:First()
   spell = spell or portal and portal.spell
   local lacks = Mana.Lacks(spell)
-  if due and not lacks then return nil end
-  if evoking then return "evoking" end
+  -- Never broken off for a cast: eight minutes until the next one.
+  if Mana.Evoking() then return "evoking" end
+  if due and not lacks then
+    if Mana.Drinking() and Mana.Hold(spell) then return "drinking", Mana.Water() end
+    return nil
+  end
   -- Evocation gives more in less time: first whenever it is ready, also when
   -- it comes back during a drink.
   if lacks and evocationReady() then return "evocation" end
@@ -259,10 +291,15 @@ function Mana:Check()
   local need = ns.CastButton and ns.CastButton.DueSpell and ns.CastButton.DueSpell()
   local step, water = Mana.Step(need)
   local own = not step and not need and (Mana.OwnWater() or Mana.Stockpile())
+  local hold = step == "drinking" and need and Mana.Hold(need)
   local now = tostring(need) .. tostring(step) .. tostring(water and water.item) .. tostring(own and own.item)
+    .. (hold and math.ceil(hold) or "")
   if now == last then return end
   last = now
-  if step and ns.Trace then ns.Trace.Add("MANA", step, need or "-") end
+  if step and ns.Trace and tostring(step) .. tostring(need) ~= traced then
+    traced = tostring(step) .. tostring(need)
+    ns.Trace.Add("MANA", step, need or "-")
+  end
   ns.Changed()
 end
 

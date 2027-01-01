@@ -355,7 +355,7 @@ local function confirm(order, opts)
     if order.later then return say(name, "firstPart") end
     if ns.Conjure.Missing(order) >= ns.Conjured.STACK * 2 and not tradingWith(key) then
       order.making = true
-      return say(name, "shortStock")
+      return say(name, "shortStock", { wait = ns.Conjure.Wait(order) })
     end
     local tail = ""
     if recent(n.bought, BOUGHT_FOR) and not agreed then
@@ -661,7 +661,7 @@ local HOW_TRADE = { "how do i trade", "how to trade", "how trade", "how do we tr
   "can i come", "do i come", "should i come", "trade where", "where trade", "how do i buy", "how do i get it" }
 local WAIT = { "^%s*brb", "%f[%a]sec%f[%A]", "%f[%a]secs%f[%A]", "%f[%a]min%f[%A]", "%f[%a]mins%f[%A]", "one moment", "a moment",
   "hold on", "gimme a", "give me a", "hang on", "%f[%a]wait%f[%A]", "chwila", "chwile", "moment%s*$" }
-local PRICEY = { "pricey", "pricy", "expensive", "expansive", "too? much", "bit much", "too? steep", "crazy", "too? high", "that'?s a ?lot", "thats a ?lot", "a ?lot of money", "a ?lot money", "a ?lot of gold", "a ?lot for me", "cant afford", "can'?t afford", "za drogo", "overpriced" }
+local PRICEY = { "pricey", "pricy", "expensive", "expansive", "too? much", "bit much", "%f[%a]steep%f[%A]", "crazy", "too? high", "that'?s a ?lot", "thats a ?lot", "a ?lot of money", "a ?lot money", "a ?lot of gold", "a ?lot for me", "cant afford", "can'?t afford", "za drogo", "overpriced" }
 local NOPE = { "nvm", "never ?mind", "got it already", "already got", "already have", "got one", "got some", "got now", "got it now", "nwm", "change of plan", "changed? .-plan", "change to plan", "plans? changed", "not any ?more",
   "no longer", "got a port", "got port", "got portal", "got a mage", "already ported", "someone else", "dont want", "don't want", "all good", "^%s*i?'?m good", "changed? city", "no thx", "no thanks",
   "no ty", "no thank", "^%s*no%s*$", "^%s*nah", "^%s*nope", "don'?t need", "no need", "next time", "not now", "changed my mind",
@@ -684,7 +684,7 @@ local STILL_HERE = { "should i", "or do i", "can you make", "can u make", "can y
 local PORTAL_ONLY = { "just port", "only port", "just the port", "only the port", "no water", "no food", "without water", "without food",
   "skip the water", "skip water", "just uc", "just tb", "just org" }
 local GOODS_ONLY = { "no port", "not an? port", "not port", "not the port", "without port", "dont need port", "don'?t need port", "dont want port", "only water", "just water", "only food",
-  "just food", "just the water", "only the water", "just the food" }
+  "just food", "just needed? water", "only needed? water", "just wante?d? water", "only wante?d? water", "just needed? food", "only needed? food", "just the water", "only the water", "just the food" }
 local INVITE = { "^%s*inv", "^%s*re ?inv", "inv me", "invite me", "inv pls", "inv plz", "inv again", "invite pls", "invite again", "try again",
   "inv now", "^%s*invite", "zapros", "party me", "^%s*pt%s*$", "add me" }
 local THANKS = { thx = true, thanks = true, ty = true, tysm = true, tyvm = true, thank = true, cheers = true, gg = true, dzieki = true,
@@ -996,6 +996,11 @@ function Counter:Listen(msg)
   if customer and not customer.dest and parsed.supply and has(text, GOODS_ONLY) and dropPortal(customer) then
     return false
   end
+  -- Asked for a portal, and then "just needed water": that was all they wanted.
+  if customer and customer.dest and not order and parsed.supply and not parsed.dest and has(text, GOODS_ONLY) and dropPortal(customer) then
+    ns.Help.ForgetCity(key)
+    return false
+  end
   -- One of the two is enough after all.
   if customer and order and customer.dest and (has(text, PORTAL_ONLY) and not has(text, GOODS_ONLY)) then
     ns.Supplies:Empty(order)
@@ -1134,8 +1139,18 @@ function Counter.Thanks(name, got, tip, customer)
   return false
 end
 
+-- Trading you for more than there is: no use standing there with the window open,
+-- others want to pay for a portal meanwhile. Said once.
+local LONG = 40
+function Counter.NotYet(order)
+  if order.toldLater or not Counter.Plain(order.key) or ns.Conjure.Missing(order) < LONG then return end
+  order.toldLater, order.making = true, true
+  say(order.name, "notYet", { short = goodsShort(order), wait = ns.Conjure.Wait(order) }, true)
+end
+
 -- Paid for more than you gave: it is not a tip, the rest is still to come.
 function Counter.StillDue(name, order)
+  if goodsShort(order) == "" then return end
   say(name, "stillDue", { short = goodsShort(order) }, true)
 end
 

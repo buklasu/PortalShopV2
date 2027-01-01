@@ -1,18 +1,11 @@
 local _, ns = ...
 
+local L = ns.L
 local Conjure = {}
 ns.Conjure = Conjure
 
 function Conjure.LevelOf(order, kind)
   return ns.Supplies.Level(order, kind) or ns.Conjured.MAX_LEVEL
-end
-
-local function usable(kind, level, floor)
-  local total = 0
-  for _, entry in ipairs(ns.Conjured.RANKS[kind]) do
-    if entry.level <= level and entry.level >= floor then total = total + ns.Stock.Count(entry) end
-  end
-  return total
 end
 
 local function known(entry)
@@ -30,27 +23,135 @@ local function add(needs, bySpell, entry, missing, name)
   need.names[#need.names + 1] = name
 end
 
+-- One line for everyone: what is in the bags goes to the first in it, then to the
+-- next, so the same water is never counted for two people. First those who were
+-- told that theirs is ready, then those in your group who were told to wait for it,
+-- then whoever is trading you, then the order they came in.
+local HELD = 120             -- told it is ready: kept for them this long
+local PER_CAST = 10
+local CAST_SECONDS = 9       -- one cast of water and the drinking it takes
+local PORTAL_SECONDS = 11
+
+local function ready(order)
+  return order.promised ~= nil and GetTime() - order.promised < HELD
+end
+
+function Conjure.IsHeld(order)
+  return ready(order) or order.toldLater == true and order.making == true and ns.Group:Has(order.key)
+end
+
+local function rank(order)
+  if ready(order) then return 1 end
+  if Conjure.IsHeld(order) then return 2 end
+  if ns.Supplies.InTrade(order.key) then return 3 end
+  return order.phase and not order.agreed and 5 or 4
+end
+
+local function line()
+  local list, at = {}, {}
+  for i, order in ipairs(ns.Supplies:All()) do
+    if not order.demo and not (order.hidden and not ns.Supplies.InTrade(order.key)) then
+      list[#list + 1] = order
+      at[order] = rank(order) * 1000 + i
+    end
+  end
+  table.sort(list, function(x, y) return at[x] < at[y] end)
+  return list
+end
+
+-- What each of them still lacks, and how much of every item is put aside.
+local function share(extra)
+  local pool, missing, held = {}, {}, {}
+  local list = line()
+  if extra then
+    local found = false
+    for _, order in ipairs(list) do found = found or order == extra end
+    if not found then list[#list + 1] = extra end
+  end
+  for _, order in ipairs(list) do
+    missing[order] = {}
+    for _, kind in ipairs(ns.Conjured.KINDS) do
+      local want = ns.Supplies.Items(order, kind)
+      if want > 0 then
+        local level = Conjure.LevelOf(order, kind)
+        local floor = ns.Supplies.Floor(kind, level)
+        for _, entry in ipairs(ns.Conjured.RANKS[kind]) do
+          if want > 0 and entry.level <= level and entry.level >= floor then
+            pool[entry] = pool[entry] or ns.Stock.Count(entry)
+            local take = math.min(want, pool[entry])
+            pool[entry], want = pool[entry] - take, want - take
+            if take > 0 and Conjure.IsHeld(order) then
+              held[entry] = held[entry] or {}
+              held[entry][order.key] = take
+            end
+          end
+        end
+      end
+      missing[order][kind] = want
+    end
+  end
+  return list, missing, held
+end
+
+local function sum(missing)
+  return (missing.water or 0) + (missing.food or 0)
+end
+
 -- Pieces still to make for one order.
 function Conjure.Missing(order)
+  local _, missing = share(order)
+  return sum(missing[order])
+end
+
+-- Pieces of this item put aside for someone else.
+function Conjure.Held(entry, key)
+  local _, _, held = share()
   local total = 0
-  for _, kind in ipairs(ns.Conjured.KINDS) do
-    local level = Conjure.LevelOf(order, kind)
-    total = total + math.max(0, ns.Supplies.Items(order, kind) - usable(kind, level, ns.Supplies.Floor(kind, level)))
+  for owner, count in pairs(held[entry] or {}) do
+    if owner ~= key then total = total + count end
   end
   return total
+end
+
+-- Pieces still to make for everybody in the line.
+function Conjure.Short()
+  if not ns.Supplies:On() then return 0 end
+  local list, missing = share()
+  local total = 0
+  for _, order in ipairs(list) do total = total + sum(missing[order]) end
+  return total
+end
+
+-- More orders than water: nobody is talked into more of it.
+function Conjure.Rush()
+  return Conjure.Short() >= ns.Conjured.STACK * 2
+end
+
+-- How long until theirs is made, with all those before them: in words.
+function Conjure.Wait(order)
+  local list, missing = share(order)
+  local casts = 0
+  for _, one in ipairs(list) do
+    casts = casts + math.ceil(sum(missing[one]) / PER_CAST)
+    if one == order then break end
+  end
+  local seconds = casts * CAST_SECONDS + #ns.Customers:WithStatus("paid") * PORTAL_SECONDS
+  if seconds <= 40 then return L["under a minute"] end
+  local minutes = math.ceil(seconds / 60)
+  return minutes <= 1 and L["about a minute"] or string.format(L["about %d minutes"], minutes)
 end
 
 function Conjure.Needs()
   local needs, bySpell = {}, {}
   if not ns.Supplies:On() then return needs end
-  for _, order in ipairs(ns.Supplies:All()) do
-    if not order.demo and not (order.hidden and not ns.Supplies.InTrade(order.key)) then
-      for _, kind in ipairs(ns.Conjured.KINDS) do
+  local list, missing = share()
+  for _, order in ipairs(list) do
+    for _, kind in ipairs(ns.Conjured.KINDS) do
+      local lacks = missing[order][kind]
+      if lacks > 0 then
         local level = Conjure.LevelOf(order, kind)
-        local floor = ns.Supplies.Floor(kind, level)
-        local missing = ns.Supplies.Items(order, kind) - usable(kind, level, floor)
-        local entry = missing > 0 and ns.Conjured.Best(kind, level, known)
-        if entry and entry.level >= floor then add(needs, bySpell, entry, missing, order.name) end
+        local entry = ns.Conjured.Best(kind, level, known)
+        if entry and entry.level >= ns.Supplies.Floor(kind, level) then add(needs, bySpell, entry, lacks, order.name) end
       end
     end
   end

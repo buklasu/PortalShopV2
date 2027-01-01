@@ -190,8 +190,21 @@ function Parser.WithoutTimes(text)
   end))
 end
 
+-- "5 stacks of 20", "5x20": five stacks, the 20 is only how big one is. "One more
+-- full", "a full trade": as much as goes into one trade.
+function Parser.Stacks(text)
+  text = string.lower(text)
+  text = string.gsub(text, "(%f[%d]%d%s*stacks?)%s+of%s+20%f[%D]", "%1")
+  text = string.gsub(text, "%f[%d](%d)%s*x%s*20%f[%D]", "%1 stacks")
+  text = string.gsub(text, "%f[%a]a%s+full%s+trade%f[%A]", "6 stacks")
+  text = string.gsub(text, "%f[%a]full%s+trade%f[%A]", "6 stacks")
+  text = string.gsub(text, "%f[%a]one%s+more%s+full%s*$", "6 stacks")
+  text = string.gsub(text, "%f[%a]another%s+full%s*$", "6 stacks")
+  return (string.gsub(text, "(stacks)%s+window", "%1"))
+end
+
 local function tokens(message)
-  local text = ns.Russian.Lower(string.lower(ns.Polish.Ascii(message)))
+  local text = ns.Russian.Lower(Parser.Stacks(ns.Polish.Ascii(message)))
   text = string.gsub(" " .. text .. " ", "%s%+%s", " yes ")
   text = string.gsub(text, "'", "")
   text = string.gsub(text, "[<:;]+3+", " ")

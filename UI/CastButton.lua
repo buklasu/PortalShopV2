@@ -669,6 +669,16 @@ local function evokeStart()
   return evokedSince
 end
 
+-- How long it still pays to sit, and for what.
+local function drinkingLine()
+  local due = dueSpell()
+  local left, stacks = nil, nil
+  if due then left, stacks = ns.Mana.Hold(due) end
+  if not left then return L["Move when you have enough"] end
+  if stacks == 1 then return string.format(L["%d s more, then 1 stack"], math.ceil(left)) end
+  return string.format(L["%d s more, then %d stacks"], math.ceil(left), stacks)
+end
+
 local function showMana(step, entry)
   local kind = L["Mana"]
   if step == "evocation" or step == "evoking" then
@@ -682,7 +692,7 @@ local function showMana(step, entry)
     ns.Gate.Water("mana", manaGoal())
   elseif step == "drinking" then
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Drinking"],
-      L["Move when you have enough"], WATER_TINT, kind)
+      drinkingLine(), WATER_TINT, kind)
     ns.Gate.Water("drink", nil, ns.Mana.DrinkLeft())
   elseif step == "full" then
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Mana is full"],
