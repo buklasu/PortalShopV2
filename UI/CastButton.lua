@@ -684,6 +684,9 @@ local function showMana(step, entry)
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Drinking"],
       L["Move when you have enough"], WATER_TINT, kind)
     ns.Gate.Water("drink", nil, ns.Mana.DrinkLeft())
+  elseif step == "full" then
+    look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Mana is full"],
+      L["Stop drinking, just move"], WATER_TINT, kind)
   elseif step == "conjure" then
     look(ns.Stock.Icon(entry), ns.Stock.Name(entry), L["Out of mana: make water to drink"], WATER_TINT, kind)
     castSpell, castKind = ns.SpellName(entry.spell), "water"

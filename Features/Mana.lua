@@ -61,6 +61,40 @@ function Mana.DrinkLeft()
   return drinkLeft
 end
 
+-- Full, though a drink still runs. The amount is the game's secret, but it tells
+-- of every change: while you drink they come one after another, and when there is
+-- nothing left to fill they stop.
+local QUIET = 3.5            -- no change for this long: full
+local QUIET_TWICE = 2.5      -- or this many times the longest wait between two
+local SURE = 3               -- changes seen in a drink before their end means anything
+local sipping, changes, lastChange, longest, known
+
+local function powerChanged()
+  if not sipping then return end
+  local now = GetTime()
+  if lastChange then longest = math.max(longest, now - lastChange) end
+  changes, lastChange = changes + 1, now
+  if changes >= SURE then known = true end
+end
+
+local function sip(drinking)
+  if not drinking then
+    sipping = nil
+  elseif not sipping then
+    sipping, changes, lastChange, longest = GetTime(), 0, nil, 0
+  end
+end
+
+function Mana.Full()
+  local now, most = UnitPower and UnitPower("player", 0), UnitPowerMax and UnitPowerMax("player", 0)
+  if not ns.IsSecret(now) and not ns.IsSecret(most) and type(now) == "number" and type(most) == "number" and most > 0 then
+    return now >= most
+  end
+  -- Changes never seen in any drink: this game does not tell, so no guess.
+  if not sipping or not known then return false end
+  return GetTime() - (lastChange or sipping) >= math.max(QUIET, longest * QUIET_TWICE)
+end
+
 function Mana.Drinking()
   drinkLeft = nil
   local read = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
@@ -140,7 +174,12 @@ function Mana.Step(spell)
   -- Evocation gives more in less time: first whenever it is ready, also when
   -- it comes back during a drink.
   if lacks and evocationReady() then return "evocation" end
-  if Mana.Drinking() then return "drinking", Mana.Water() end
+  if Mana.Drinking() then
+    if lacks or not Mana.Full() then return "drinking", Mana.Water() end
+    -- Enough of it: on to the stock when there is any to make, or just get up.
+    if Mana.OwnWater() or Mana.Stockpile() then return nil end
+    return "full", Mana.Water()
+  end
   if not lacks then return nil end
   local water = Mana.Water()
   if water then return "drink", water end
@@ -213,6 +252,10 @@ end
 -- The wheel is drawn again only when the answer changes, not on every tick.
 function Mana:Check()
   if not ns.db then return end
+  local drinking = Mana.Drinking()
+  sip(drinking)
+  -- Full comes without any event, so it is looked for while you drink.
+  if drinking then self:Later() end
   local need = ns.CastButton and ns.CastButton.DueSpell and ns.CastButton.DueSpell()
   local step, water = Mana.Step(need)
   local own = not step and not need and (Mana.OwnWater() or Mana.Stockpile())
@@ -233,6 +276,22 @@ function Mana:Soon()
   end)
 end
 
+local looking = false
+function Mana:Later()
+  if looking then return end
+  looking = true
+  C_Timer.After(0.5, function()
+    looking = false
+    self:Check()
+  end)
+end
+
+function Mana:OnPower(_, unit, kind)
+  if ns.IsSecret(unit) or unit ~= "player" then return end
+  if ns.IsSecret(kind) or kind == nil or kind == "MANA" then powerChanged() end
+  self:Soon()
+end
+
 function Mana:OnUnit(_, unit)
   if ns.IsSecret(unit) or unit ~= "player" then return end
   self:Soon()
@@ -243,7 +302,7 @@ local function ofPlayer(unit, spell)
 end
 
 function Mana:OnEnable()
-  self:RegisterEvent("UNIT_POWER_UPDATE", "OnUnit")
+  self:RegisterEvent("UNIT_POWER_UPDATE", "OnPower")
   self:RegisterEvent("UNIT_AURA", "OnUnit")
   self:RegisterEvent("SPELL_UPDATE_USABLE", "Soon")
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
