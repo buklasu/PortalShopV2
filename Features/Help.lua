@@ -21,6 +21,11 @@ local DEFAULT_SPOTS = {
   orgrimmar = L["near the bank, between the cactus and the campfire"],
 }
 
+-- The same for Polish friends.
+local POLISH_SPOTS = {
+  orgrimmar = "koło banku, na głównej drodze między kaktusem a ogniskiem",
+}
+
 function Help.City()
   return ns.Portals:Here() or string.lower(ns.Portals:Where() or "")
 end
@@ -30,6 +35,11 @@ function Help.Spot()
   local own = spots[Help.City()]
   if own ~= nil then return own end
   return DEFAULT_SPOTS[Help.City()] or ""
+end
+
+function Help.PolishSpot()
+  local own = (ns.db.profile.spots or {})[Help.City()]
+  return own or POLISH_SPOTS[Help.City()] or ""
 end
 
 function Help.SetSpot(text)

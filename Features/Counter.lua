@@ -118,7 +118,12 @@ local function withPin(text)
   local before = string.gsub(string.sub(text, 1, from - 1), "[:%s]+$", "")
   local after = string.sub(text, to + 1)
   local spot = ns.Help.Spot()
-  if spot == "" or string.find(text, spot, 1, true) then return before .. "." .. after end
+  if spot == "" then
+    local where = ns.Portals:Where()
+    if string.find(text, where, 1, true) then return before .. "." .. after end
+    return before .. string.format(L[". I'm in %s."], where) .. after
+  end
+  if string.find(text, spot, 1, true) then return before .. "." .. after end
   return before .. string.format(L[". I'm in %s, %s."], ns.Portals:Where(), spot) .. after
 end
 

@@ -482,6 +482,7 @@ local function values(customer, russian)
     home = cityName(ns.Pickup:Home(), russian) or ns.Portals:Where(),
     zone = customer.zone or "",
     spot = ns.Help.Spot(),
+    spotPl = ns.Help.PolishSpot(),
     there = customer.there or "",
     me = ns.playerName or "",
     paid = money(customer.paid, russian),

@@ -1281,6 +1281,7 @@ L["sells portals too, dropped"] = true
 L["quiet: complained about the addon"] = true
 
 L["near the bank, between the cactus and the campfire"] = true
+L[". I'm in %s."] = true
 L["took the portal you opened by mistake"] = true
 L["wrong portal: wants you to come"] = true
 L["wrong portal: wants the gold back"] = true

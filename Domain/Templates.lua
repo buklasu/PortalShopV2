@@ -6,7 +6,14 @@ ns.Templates = Templates
 local CHAT_LIMIT = 255
 local CONTINUATION_MIN, CONTINUATION_MAX = 128, 191
 
+-- No words for the place you stand in: the part about it goes, not only the words.
+local function withoutSpot(template)
+  template = string.gsub(template, "%s*I'm {spot}%.", "")
+  return (string.gsub(template, ",?%s*{spot%a*}", ""))
+end
+
 function Templates.Fill(template, values)
+  if values.spot == "" then template = withoutSpot(template) end
   return (string.gsub(template, "{(%w+)}", function(name) return values[name] end))
 end
 
