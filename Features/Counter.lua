@@ -355,7 +355,7 @@ local function confirm(order, opts)
     if order.later then return say(name, "firstPart") end
     if ns.Conjure.Missing(order) >= ns.Conjured.STACK * 2 and not tradingWith(key) then
       order.making = true
-      return say(name, Counter.PortalsWait(key) and "shortCrowd" or "shortStock", { wait = ns.Conjure.Wait(order) })
+      return say(name, Counter.PortalsWait(key) and "shortCrowd" or "shortStock")
     end
     local tail = ""
     if recent(n.bought, BOUGHT_FOR) and not agreed then
@@ -1146,7 +1146,7 @@ end
 local QUICK = 45
 function Counter.NotYet(order)
   if not Counter.Plain(order.key) or order.toldLater or ns.Conjure.Missing(order) <= 0 then return end
-  local more = { short = goodsShort(order), wait = ns.Conjure.Wait(order) }
+  local more = { short = goodsShort(order) }
   if (Counter.PortalsWait(order.key) or ns.Conjure.Ahead(order)) and ns.Conjure.Seconds(order) > QUICK then
     order.toldLater, order.making = true, true
     say(order.name, "notYet", more, true)

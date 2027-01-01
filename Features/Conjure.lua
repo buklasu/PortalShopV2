@@ -1,6 +1,5 @@
 local _, ns = ...
 
-local L = ns.L
 local Conjure = {}
 ns.Conjure = Conjure
 
@@ -146,14 +145,6 @@ function Conjure.Seconds(order)
     if one == order then break end
   end
   return casts * CAST_SECONDS + #ns.Customers:WithStatus("paid") * PORTAL_SECONDS
-end
-
--- The same in words.
-function Conjure.Wait(order)
-  local seconds = Conjure.Seconds(order)
-  if seconds <= 40 then return L["under a minute"] end
-  local minutes = math.ceil(seconds / 60)
-  return minutes <= 1 and L["about a minute"] or string.format(L["about %d minutes"], minutes)
 end
 
 function Conjure.Needs()
