@@ -74,9 +74,17 @@ function TradeBox.Add(kind)
   end
   local _, _, items = inTrade()
   local left = ns.ItemCount(entry.item) - (items[entry.item] or 0) - ns.Stock.Reserve(entry)
-  local need = math.min(ns.Conjured.STACK, left)
+  -- Whole and half stacks only, and never the ones you keep for yourself.
+  local half = ns.Conjured.STACK / 2
+  local need = left >= ns.Conjured.STACK and ns.Conjured.STACK or left >= half and half or 0
   local slot = freeSlot()
   local stack = biggestStack(entry.item)
+  local _, keep = ns.Stock.Kept(kind)
+  if need <= 0 and stack and keep > 0 then
+    ns.Notify(string.format(kind == "water" and L["%d water stays with you. Make more before you give another stack."]
+      or L["%d food stays with you. Make more before you give another stack."], keep), "warn", 8)
+    return
+  end
   if need <= 0 or not stack then
     ns.Notify(kind == "water" and L["No water in your bags."] or L["No food in your bags."], "warn", 4)
     return

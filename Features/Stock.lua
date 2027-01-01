@@ -24,6 +24,14 @@ function Stock.Reserve(entry)
   return keep
 end
 
+-- The water or food you keep some of, and how much.
+function Stock.Kept(kind)
+  local mine = ns.Conjured.Best(kind, ns.UnitLevel("player"), held)
+  local keep = Stock.Reserve(mine)
+  if keep <= 0 then return nil, 0 end
+  return mine, keep
+end
+
 function Stock.Count(entry)
   if not entry then return 0 end
   -- Yours are not stock, and only whole and half stacks are sold.

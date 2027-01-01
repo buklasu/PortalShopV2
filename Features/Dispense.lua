@@ -193,6 +193,94 @@ function Dispense:Begin(delay)
   self:Next(delay)
 end
 
+-- What you put in yourself, with a click in the bags or anywhere else, leaves
+-- you your own water too: the stack too many comes out again, and as much of it
+-- as can go, a whole or a half stack, goes back in.
+local GUARD_DELAY = 0.25
+local GUARD_TRIES = 12
+local guard
+
+local function inTrade(item)
+  local sum, last, size, empty = 0, nil, 0, nil
+  for slot = 1, ns.TRADE_SLOTS do
+    local found, count = ns.TradeItem(slot)
+    if found == item then sum, last, size = sum + count, slot, count end
+    if not found and not count and not empty then empty = slot end
+  end
+  return sum, last, size, empty
+end
+
+local function piece(room)
+  if room >= ns.Conjured.STACK then return ns.Conjured.STACK end
+  return room >= ns.Conjured.STACK / 2 and ns.Conjured.STACK / 2 or 0
+end
+
+-- True while there is more to do.
+local function guardKind(kind)
+  local entry, keep = ns.Stock.Kept(kind)
+  if not entry then return false end
+  local sum, last, size, empty = inTrade(entry.item)
+  local room = ns.ItemCount(entry.item) - keep - sum
+  if room < 0 then
+    guard.back[kind] = piece(room + size)
+    if not guard.told then
+      guard.told = true
+      ns.Notify(string.format(kind == "water" and L["%d water stays with you. Make more before you give another stack."]
+        or L["%d food stays with you. Make more before you give another stack."], keep), "warn", 8)
+    end
+    ns.TakeFromTrade(last)
+    return true
+  end
+  local want = guard.back[kind]
+  if not want then return false end
+  if want <= 0 or room < want or not empty then
+    guard.back[kind] = nil
+    return false
+  end
+  local best
+  for _, stack in ipairs(ns.BagStacks(entry.item)) do
+    if not stack.locked and stack.count >= want and (not best or stack.count < best.count) then best = stack end
+  end
+  if not best then return true end
+  if best.count > want then
+    if not ns.SplitInBags(best, want, entry.item) then guard.back[kind] = nil end
+    return guard.back[kind] ~= nil
+  end
+  if ns.PutInTrade(best.bag, best.slot, empty, entry.item) then guard.back[kind] = nil end
+  return true
+end
+
+function Dispense:Guard()
+  if not guard then return end
+  guard.timer = nil
+  guard.tries = guard.tries + 1
+  if not ns.Trade:Current() or InCombatLockdown() or guard.tries > GUARD_TRIES then
+    guard = nil
+    return
+  end
+  -- The addon's own filling keeps yours by itself.
+  local busy = run and run.timer ~= nil
+  if not busy then
+    for _, kind in ipairs(ns.Conjured.KINDS) do
+      if guardKind(kind) then
+        busy = true
+        break
+      end
+    end
+  end
+  if busy then
+    guard.timer = self:ScheduleTimer("Guard", GUARD_DELAY)
+  else
+    guard = nil
+  end
+end
+
+function Dispense:TRADE_PLAYER_ITEM_CHANGED()
+  if guard or not ns.Supplies:On() or ns.Demo:Active() then return end
+  guard = { tries = 0, back = {} }
+  guard.timer = self:ScheduleTimer("Guard", GUARD_DELAY)
+end
+
 function Dispense:TRADE_SHOW()
   self:Begin(START_DELAY)
 end
@@ -211,6 +299,7 @@ end
 function Dispense:OnEnable()
   self:RegisterEvent("TRADE_SHOW")
   self:RegisterEvent("BAG_UPDATE_DELAYED")
+  self:RegisterEvent("TRADE_PLAYER_ITEM_CHANGED")
   self:RegisterEvent("TRADE_CLOSED", "Stop")
   self:RegisterEvent("TRADE_REQUEST_CANCEL", "Stop")
 end
