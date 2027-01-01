@@ -148,7 +148,7 @@ function Mana.Hold(spell)
   if casts == 0 or type(cost) ~= "number" or ns.IsSecret(cost) then return nil end
   local need = casts * cost / (drinkGives or GIVES_LEAST) + SETTLE
   local left = need - (GetTime() - sipping)
-  if drinkLeft then left = math.min(left, drinkLeft) end
+  left = math.min(left, drinkLeft or DRINK_SECONDS - (GetTime() - sipping))
   if left <= 0 then return nil end
   return left, stacks
 end
@@ -345,7 +345,13 @@ function Mana:OnEnable()
   self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
     spell = ofPlayer(unit, spell)
     if spell == EVOCATION then evokedAt = GetTime() end
-    for _, drink in ipairs(DRINKS) do if spell == drink then drankAt = GetTime() end end
+    for _, drink in ipairs(DRINKS) do
+      if spell == drink then
+        drankAt = GetTime()
+        ns.Stock.Drank()
+      end
+    end
+    for _, entry in ipairs(ns.Conjured.RANKS.water) do if spell == entry.spell then ns.Stock.Made() end end
     self:Soon()
   end)
   self:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START", function(_, unit, _, spell)

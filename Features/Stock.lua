@@ -12,6 +12,19 @@ local function known(entry)
   return ns.SpellKnown(entry.spell)
 end
 
+-- What you drink comes from your own, not from the stacks put aside for someone;
+-- with the next water you make yours is whole again.
+local KEEP_LEAST = 2
+local drunk = 0
+
+function Stock.Drank()
+  drunk = drunk + 1
+end
+
+function Stock.Made()
+  drunk = 0
+end
+
 -- Pieces you keep for yourself: of the best rank you can use, never sold and
 -- not counted as stock.
 function Stock.Reserve(entry)
@@ -21,6 +34,7 @@ function Stock.Reserve(entry)
   if keep <= 0 then return 0 end
   local mine = ns.Conjured.Best(entry.kind, ns.UnitLevel("player"), held)
   if not mine or mine.item ~= entry.item then return 0 end
+  if entry.kind == "water" then return math.max(math.min(keep, KEEP_LEAST), keep - drunk) end
   return keep
 end
 
