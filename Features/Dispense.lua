@@ -24,23 +24,36 @@ local function readSlots()
   return given, free
 end
 
+-- The first stack in the bags is the one you drink from, so it never goes into
+-- the trade: with it locked there the key for a drink does nothing.
+local function yours(entry)
+  if entry.kind ~= "water" or ns.Stock.Reserve(entry) <= 0 then return nil end
+  local first = ns.FirstStack(entry.item)
+  return first and not first.locked and first or nil
+end
+
 local function loose(entry)
-  local list = {}
+  local list, mine = {}, yours(entry)
   for _, stack in ipairs(ns.BagStacks(entry.item)) do
-    if not stack.locked and not run.used[stack.bag .. ":" .. stack.slot] then list[#list + 1] = stack end
+    if not stack.locked and not (run and run.used[stack.bag .. ":" .. stack.slot])
+      and not (mine and mine.bag == stack.bag and mine.slot == stack.slot) then list[#list + 1] = stack end
   end
   table.sort(list, function(a, b) return a.count < b.count end)
   return list
 end
 
 -- A stack of exactly this many, else the smallest bigger one to split. With
--- none big enough, two small ones to put together first.
+-- none big enough, two small ones to put together first, and then what the stack
+-- you drink from can spare.
 local function stackFor(entry, chunk)
   local list = loose(entry)
   for _, stack in ipairs(list) do
     if stack.count >= chunk then return stack end
   end
   if #list > 1 then return list[#list], list[#list - 1] end
+  local mine, big = yours(entry), list[#list]
+  local spare = mine and math.min(mine.count - ns.Stock.Reserve(entry), chunk - (big and big.count or 0)) or 0
+  if spare > 0 then return mine, nil, { count = spare, onto = big } end
   return nil
 end
 
@@ -57,16 +70,20 @@ local function free(entry)
 end
 
 local function pick(kind, level, floor, chunk)
-  local found, second
+  local found, second, part
   local entry = ns.Conjured.Best(kind, level, function(candidate)
-    found, second = nil, nil
-    if candidate.level >= floor and free(candidate) >= chunk then found, second = stackFor(candidate, chunk) end
+    found, second, part = nil, nil, nil
+    if candidate.level >= floor and free(candidate) >= chunk then found, second, part = stackFor(candidate, chunk) end
     return found ~= nil
   end)
-  return entry, found, second
+  return entry, found, second, part
 end
 
-local function place(entry, stack, second, slot, need)
+local function place(entry, stack, second, slot, need, part)
+  if part then
+    if part.onto then ns.MoveOnto(stack, part.count, part.onto, entry.item) else ns.SplitInBags(stack, part.count, entry.item) end
+    return "busy"
+  end
   if second then
     ns.JoinStacks(second, stack, entry.item)
     return "busy"
@@ -94,8 +111,8 @@ local function putOne(order)
       if not free then return "full" end
       local level = ns.Conjure.LevelOf(order, kind)
       local chunk = math.min(need, ns.Conjured.STACK)
-      local entry, stack, second = pick(kind, level, ns.Supplies.Floor(kind, level), chunk)
-      if entry then return place(entry, stack, second, free, chunk) end
+      local entry, stack, second, part = pick(kind, level, ns.Supplies.Floor(kind, level), chunk)
+      if entry then return place(entry, stack, second, free, chunk, part) end
       missing = missing or kind
     end
   end
@@ -241,17 +258,33 @@ local function guardKind(kind)
     guard.back[kind] = nil
     return false
   end
-  local best
-  for _, stack in ipairs(ns.BagStacks(entry.item)) do
-    if not stack.locked and stack.count >= want and (not best or stack.count < best.count) then best = stack end
-  end
+  local best, second, part = stackFor(entry, want)
   if not best then return true end
+  if second or part then
+    if second then
+      ns.JoinStacks(second, best, entry.item)
+    elseif part.onto then
+      ns.MoveOnto(best, part.count, part.onto, entry.item)
+    else
+      ns.SplitInBags(best, part.count, entry.item)
+    end
+    return true
+  end
   if best.count > want then
     if not ns.SplitInBags(best, want, entry.item) then guard.back[kind] = nil end
     return guard.back[kind] ~= nil
   end
   if ns.PutInTrade(best.bag, best.slot, empty, entry.item) then guard.back[kind] = nil end
   return true
+end
+
+-- One more stack by hand, from the window: the same way, so the stack you drink
+-- from stays out of it.
+function Dispense:Put(entry, count)
+  if guard then return end
+  guard = { tries = 0, back = { [entry.kind] = count } }
+  guardKind(entry.kind)
+  guard.timer = self:ScheduleTimer("Guard", GUARD_DELAY)
 end
 
 function Dispense:Guard()

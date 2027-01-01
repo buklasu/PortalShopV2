@@ -228,6 +228,23 @@ function ns.JoinStacks(from, onto, item)
   return done
 end
 
+-- Part of a stack onto another one of the same.
+function ns.MoveOnto(from, count, onto, item)
+  if not C_Container or not C_Container.SplitContainerItem or not ns.CursorEmpty() then return false end
+  if pcall(C_Container.SplitContainerItem, from.bag, from.slot, count) and holding(item) then
+    pcall(C_Container.PickupContainerItem, onto.bag, onto.slot)
+  end
+  local done = ns.CursorEmpty()
+  pcall(ClearCursor)
+  return done
+end
+
+-- The stack a drink is taken from: the game goes by the place in the bags. In
+-- the trade it is locked, and then the key does nothing at all.
+function ns.FirstStack(item)
+  return ns.BagStacks(item)[1]
+end
+
 -- Part of a stack into an empty place in the bags; false when they are full.
 function ns.SplitInBags(stack, count, item)
   if not C_Container or not C_Container.SplitContainerItem or not ns.CursorEmpty() then return false end

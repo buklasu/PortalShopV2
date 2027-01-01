@@ -182,6 +182,14 @@ function Mana.Water()
   return ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry) return ns.ItemCount(entry.item) > 0 end)
 end
 
+-- The same, but one the key can reach: not with its first stack in the trade.
+local function inReach()
+  return ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry)
+    local first = ns.FirstStack(entry.item)
+    return first ~= nil and not first.locked
+  end)
+end
+
 -- The best water that can still be conjured with what is left.
 local function conjurable()
   return ns.Conjured.Best("water", ns.UnitLevel("player"), function(entry)
@@ -213,8 +221,9 @@ function Mana.Step(spell)
     return "full", Mana.Water()
   end
   if not lacks then return nil end
-  local water = Mana.Water()
+  local water = inReach()
   if water then return "drink", water end
+  if Mana.Water() then return "traded", Mana.Water() end
   local make = conjurable()
   if make then return "conjure", make end
   return "wait"

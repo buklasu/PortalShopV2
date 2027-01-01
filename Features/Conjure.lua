@@ -25,7 +25,7 @@ end
 
 -- One line for everyone: what is in the bags goes to the first in it, then to the
 -- next, so the same water is never counted for two people. First those who were
--- told that theirs is ready, then those in your group who were told to wait for it,
+-- told that theirs is ready, then those who were told to wait for it,
 -- then whoever is trading you, then the order they came in.
 local HELD = 120             -- told it is ready: kept for them this long
 local PER_CAST = 10
@@ -37,7 +37,7 @@ local function ready(order)
 end
 
 function Conjure.IsHeld(order)
-  return ready(order) or order.toldLater == true and order.making == true and ns.Group:Has(order.key)
+  return ready(order) or order.making == true
 end
 
 local function rank(order)
@@ -127,15 +127,30 @@ function Conjure.Rush()
   return Conjure.Short() >= ns.Conjured.STACK * 2
 end
 
--- How long until theirs is made, with all those before them: in words.
-function Conjure.Wait(order)
+-- Whether someone who ordered earlier still waits for theirs.
+function Conjure.Ahead(order)
+  local list, missing = share(order)
+  for _, one in ipairs(list) do
+    if one == order then return false end
+    if ready(one) or sum(missing[one]) > 0 and one.agreed then return true end
+  end
+  return false
+end
+
+-- Seconds until theirs is made, with all those before them.
+function Conjure.Seconds(order)
   local list, missing = share(order)
   local casts = 0
   for _, one in ipairs(list) do
     casts = casts + math.ceil(sum(missing[one]) / PER_CAST)
     if one == order then break end
   end
-  local seconds = casts * CAST_SECONDS + #ns.Customers:WithStatus("paid") * PORTAL_SECONDS
+  return casts * CAST_SECONDS + #ns.Customers:WithStatus("paid") * PORTAL_SECONDS
+end
+
+-- The same in words.
+function Conjure.Wait(order)
+  local seconds = Conjure.Seconds(order)
   if seconds <= 40 then return L["under a minute"] end
   local minutes = math.ceil(seconds / 60)
   return minutes <= 1 and L["about a minute"] or string.format(L["about %d minutes"], minutes)

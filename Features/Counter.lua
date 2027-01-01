@@ -355,7 +355,7 @@ local function confirm(order, opts)
     if order.later then return say(name, "firstPart") end
     if ns.Conjure.Missing(order) >= ns.Conjured.STACK * 2 and not tradingWith(key) then
       order.making = true
-      return say(name, "shortStock", { wait = ns.Conjure.Wait(order) })
+      return say(name, Counter.PortalsWait(key) and "shortCrowd" or "shortStock", { wait = ns.Conjure.Wait(order) })
     end
     local tail = ""
     if recent(n.bought, BOUGHT_FOR) and not agreed then
@@ -1139,13 +1139,21 @@ function Counter.Thanks(name, got, tip, customer)
   return false
 end
 
--- Trading you for more than there is: no use standing there with the window open,
--- others want to pay for a portal meanwhile. Said once.
-local LONG = 40
+-- Trading you for more than there is: they hear that the rest is being made, and
+-- the trade stays open. Only when it takes long and someone else wants to pay for
+-- a portal, or had ordered before them, which cannot go on while this window is open,
+-- are they asked to close it.
+local QUICK = 45
 function Counter.NotYet(order)
-  if order.toldLater or not Counter.Plain(order.key) or ns.Conjure.Missing(order) < LONG then return end
-  order.toldLater, order.making = true, true
-  say(order.name, "notYet", { short = goodsShort(order), wait = ns.Conjure.Wait(order) }, true)
+  if not Counter.Plain(order.key) or order.toldLater or ns.Conjure.Missing(order) <= 0 then return end
+  local more = { short = goodsShort(order), wait = ns.Conjure.Wait(order) }
+  if (Counter.PortalsWait(order.key) or ns.Conjure.Ahead(order)) and ns.Conjure.Seconds(order) > QUICK then
+    order.toldLater, order.making = true, true
+    say(order.name, "notYet", more, true)
+  elseif not order.toldMaking then
+    order.toldMaking = true
+    say(order.name, "making", more, true)
+  end
 end
 
 -- Paid for more than you gave: it is not a tip, the rest is still to come.
@@ -1250,6 +1258,15 @@ local function queue(now)
   end
 end
 
+-- Someone stands by you and has not paid for their portal yet.
+function Counter.PortalsWait(key)
+  for _, customer in ipairs(ns.Customers:All()) do
+    if not customer.demo and customer.key ~= key and customer.unit and customer.status == "joined" and customer.dest
+      and not customer.pickup and not ns.Customers:HasPaid(customer) and ns.CanSee(customer.unit) then return true end
+  end
+  return false
+end
+
 local NO_TRADE_AFTER, NOT_IN_AFTER = 30, 30
 local TICK = 2
 
@@ -1296,6 +1313,10 @@ function Counter:Tick()
   for _, customer in ipairs(ns.Customers:All()) do remind(customer, now) end
   queue(now)
   resigned(now)
+  -- Somebody came for a portal while the water for this trade is still being made.
+  local trade = ns.Trade:Current()
+  local buyer = trade and trade.name and ns.Supplies:Find(ns.Key(trade.name))
+  if buyer and ns.Dispense:Short() then Counter.NotYet(buyer) end
 end
 
 function Counter:OnOpenChanged(_, open)

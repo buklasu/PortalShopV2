@@ -93,7 +93,9 @@ function TradeBox.Add(kind)
     ns.Notify(L["The trade window is full."], "warn", 4)
     return
   end
-  if need < stack.count then
+  if keep > 0 and kind == "water" then
+    ns.Dispense:Put(entry, need)
+  elseif need < stack.count then
     ns.PutPartInTrade(stack.bag, stack.slot, slot, entry.item, need)
   else
     ns.PutInTrade(stack.bag, stack.slot, slot, entry.item)

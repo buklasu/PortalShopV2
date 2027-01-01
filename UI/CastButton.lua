@@ -690,6 +690,9 @@ local function showMana(step, entry)
     look(ns.Stock.Icon(entry), L["Drink"], string.format(L["Out of mana: %s, %d left"], ns.Stock.Short(entry),
       ns.Stock.Count(entry)), WATER_TINT, kind)
     ns.Gate.Water("mana", manaGoal())
+  elseif step == "traded" then
+    look(ns.Stock.Icon(entry), L["Water is in the trade"], L["Close the trade and you can drink"], nil, kind)
+    ns.Gate.Water("mana", manaGoal())
   elseif step == "drinking" then
     look(entry and ns.Stock.Icon(entry) or ns.SpellIcon(ns.Mana.EvocationSpell()), L["Drinking"],
       drinkingLine(), WATER_TINT, kind)
